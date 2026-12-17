@@ -40,6 +40,12 @@ RUN set -eux; \
     cp -a /opt/zhrms-source/smart_attendance/. apps/smart_attendance/; \
     printf '%s\n' frappe erpnext india_payroll hrms smart_attendance > sites/apps.txt; \
     ./env/bin/pip install --no-cache-dir -e apps/hrms -e apps/smart_attendance; \
+       for app in hrms smart_attendance; do \
+      git -C "apps/$app" init -b main; \
+      git -C "apps/$app" -c user.name="zHRMS Build" \
+        -c user.email="build@zautomation.tech" \
+        commit --allow-empty -m "Initialize build metadata"; \
+    done; \
     bench setup requirements; \
     bench build --apps frappe erpnext india_payroll hrms smart_attendance; \
     find apps -mindepth 1 -type d -name .git -prune -exec rm -rf {} +; \
