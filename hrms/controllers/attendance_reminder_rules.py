@@ -75,11 +75,7 @@ def should_attempt_push(
 		return False
 	if now > expires_at:
 		return False
-	return not (
-		attempts
-		and last_attempt
-		and last_attempt + PUSH_RETRY_INTERVAL > now
-	)
+	return not (attempts and last_attempt and last_attempt + PUSH_RETRY_INTERVAL > now)
 
 
 def should_expire_reminder(status: str, expires_at: datetime, now: datetime) -> bool:

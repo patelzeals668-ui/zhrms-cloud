@@ -5,7 +5,6 @@ import frappe
 from frappe import _
 from frappe.utils import today
 
-
 COMPANY_NAME = "THE AFTER HRMS Demo Private Limited"
 
 DEMO_EMPLOYEES = [
@@ -205,9 +204,7 @@ def _get_demo_office_config() -> dict:
 	longitude = frappe.conf.get("smart_attendance_demo_longitude")
 	radius_m = frappe.conf.get("smart_attendance_demo_radius_m")
 	if not all((location_name, latitude is not None, longitude is not None, radius_m is not None)):
-		frappe.throw(
-			_("Set the authorized demo office name, coordinates, and radius in site configuration.")
-		)
+		frappe.throw(_("Set the authorized demo office name, coordinates, and radius in site configuration."))
 
 	try:
 		latitude = float(latitude)

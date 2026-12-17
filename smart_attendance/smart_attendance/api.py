@@ -42,7 +42,7 @@ def get_my_checkins(start: int = 0, page_length: int = 20, filters=None) -> list
 
 	query_filters = {"employee": employee.name}
 	for item in filters:
-		if not isinstance(item, (list, tuple)) or len(item) != 4:
+		if not isinstance(item, list | tuple) or len(item) != 4:
 			frappe.throw(_("Invalid check-in filter."))
 		doctype, fieldname, operator, value = item
 		if doctype != "Employee Checkin" or fieldname not in ("log_type", "shift") or operator != "=":
@@ -217,7 +217,9 @@ def _validate_gps(latitude, longitude, accuracy) -> tuple[float, float, float]:
 	if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
 		frappe.throw(_("GPS coordinates are out of range."))
 	if accuracy <= 0 or accuracy > _max_accuracy():
-		frappe.throw(_("GPS accuracy must be {0} meters or better.").format(frappe.format_value(_max_accuracy())))
+		frappe.throw(
+			_("GPS accuracy must be {0} meters or better.").format(frappe.format_value(_max_accuracy()))
+		)
 	return latitude, longitude, accuracy
 
 
@@ -234,7 +236,9 @@ def _parse_gps_captured_at(value: str):
 
 
 def _max_accuracy() -> float:
-	max_accuracy = _finite_number(frappe.conf.get("smart_attendance_max_accuracy_m", 100), _("Maximum GPS accuracy"))
+	max_accuracy = _finite_number(
+		frappe.conf.get("smart_attendance_max_accuracy_m", 100), _("Maximum GPS accuracy")
+	)
 	if max_accuracy <= 0:
 		frappe.throw(_("Maximum GPS accuracy must be greater than zero."))
 	return max_accuracy
