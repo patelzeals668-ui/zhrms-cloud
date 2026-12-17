@@ -23,6 +23,7 @@ RUN set -eux; \
       --frappe-path=https://github.com/frappe/frappe \
       --frappe-branch="$FRAPPE_DOCKER_BRANCH" \
       --no-backups \
+      --skip-redis-config-generation \
       --verbose \
       /home/frappe/frappe-bench; \
     cd /home/frappe/frappe-bench; \
