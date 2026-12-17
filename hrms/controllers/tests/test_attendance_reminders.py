@@ -6,8 +6,8 @@ from frappe.utils import getdate
 
 from erpnext.setup.doctype.employee.test_employee import make_employee
 
-from hrms.controllers.attendance_reminders import expire_stale_reminders, run_attendance_reminders
 from hrms.controllers.attendance_reminder_rules import get_reminder_key
+from hrms.controllers.attendance_reminders import expire_stale_reminders, run_attendance_reminders
 from hrms.hr.doctype.shift_type.test_shift_type import setup_shift_type
 from hrms.tests.utils import HRMSTestSuite, make_user
 

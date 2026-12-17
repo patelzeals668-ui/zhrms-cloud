@@ -3,7 +3,6 @@ import importlib.util
 import unittest
 from datetime import datetime
 
-
 MODULE = "hrms.controllers.attendance_reminder_rules"
 
 
@@ -96,12 +95,8 @@ class TestAttendanceReminderRules(unittest.TestCase):
 	def test_stale_reminders_expire_instead_of_sending_after_downtime(self):
 		scheduled_at = datetime(2026, 12, 17, 9, 15)
 
-		self.assertTrue(
-			self.rules.is_reminder_due(scheduled_at, datetime(2026, 12, 17, 9, 17))
-		)
-		self.assertFalse(
-			self.rules.is_reminder_due(scheduled_at, datetime(2026, 12, 17, 9, 21))
-		)
+		self.assertTrue(self.rules.is_reminder_due(scheduled_at, datetime(2026, 12, 17, 9, 17)))
+		self.assertFalse(self.rules.is_reminder_due(scheduled_at, datetime(2026, 12, 17, 9, 21)))
 
 	def test_punch_reminders_are_suppressed_after_the_corresponding_punch(self):
 		should_send = getattr(self.rules, "should_send_for_punch_state", None)

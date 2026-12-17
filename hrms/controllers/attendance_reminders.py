@@ -149,9 +149,7 @@ def process_reminder(
 	):
 		return
 
-	current_employee = frappe.db.get_value(
-		"Employee", employee.name, ["status", "user_id"], as_dict=True
-	)
+	current_employee = frappe.db.get_value("Employee", employee.name, ["status", "user_id"], as_dict=True)
 	if (
 		not current_employee
 		or current_employee.status != "Active"
@@ -196,9 +194,7 @@ def process_reminder(
 		fields=["time", "log_type"],
 		order_by="time asc",
 	)
-	has_punched_in, has_punched_out = get_punch_status(
-		checkins, shift_type.determine_check_in_and_check_out
-	)
+	has_punched_in, has_punched_out = get_punch_status(checkins, shift_type.determine_check_in_and_check_out)
 	if not should_send_for_punch_state(reminder_type, has_punched_in, has_punched_out):
 		reminder.db_set("status", "Skipped", update_modified=False)
 		return
@@ -344,9 +340,9 @@ def get_notification_content(employee_name: str, shift_name: str, reminder_type:
 	if reminder_type == "before_shift_start":
 		return (
 			frappe._("Time to Punch In"),
-			frappe._("Good morning, {0}. Your {1} shift starts in 5 minutes. Please mark your attendance.").format(
-				name, shift
-			),
+			frappe._(
+				"Good morning, {0}. Your {1} shift starts in 5 minutes. Please mark your attendance."
+			).format(name, shift),
 		)
 	if reminder_type == "missed_punch_in":
 		return (

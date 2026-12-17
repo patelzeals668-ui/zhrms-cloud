@@ -3,9 +3,10 @@ import io
 from datetime import datetime
 from unittest.mock import patch
 
+from PIL import Image
+
 import frappe
 from frappe.tests import UnitTestCase
-from PIL import Image
 
 from smart_attendance.api import (
 	_decode_photo,
@@ -77,9 +78,7 @@ class TestSmartAttendanceInputValidation(UnitTestCase):
 	def test_checkin_history_rejects_employee_filter_override(self):
 		with patch("smart_attendance.api._get_active_employee", return_value=frappe._dict(name="HR-EMP-001")):
 			with self.assertRaises(frappe.ValidationError):
-				get_my_checkins(
-					filters=[["Employee Checkin", "employee", "=", "HR-EMP-OTHER"]]
-				)
+				get_my_checkins(filters=[["Employee Checkin", "employee", "=", "HR-EMP-OTHER"]])
 
 	def test_checkin_history_requires_one_active_employee(self):
 		with (
