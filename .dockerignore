@@ -1,0 +1,15 @@
+.git
+**/.git
+**/.DS_Store
+**/__pycache__
+**/*.py[cod]
+**/node_modules
+**/.venv
+production/.env
+production/.env.*
+!production/.env.example
+production/backup-stage
+production/*.log
+production/.deployment-image-tag
+production/.deploy.lock
+docker/installation.log

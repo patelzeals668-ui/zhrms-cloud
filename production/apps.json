@@ -1,0 +1,31 @@
+{
+  "frappe": {
+    "type": "bench",
+    "url": "https://github.com/frappe/frappe",
+    "ref": "b10c3263c6c1ea2c64cae1e5cbdec8a67d080f58"
+  },
+  "erpnext": {
+    "type": "bench",
+    "url": "https://github.com/frappe/erpnext",
+    "ref": "c40c6db67087d1766d1e64bf8e650ee941076f9d"
+  },
+  "india_payroll": {
+    "type": "bench",
+    "url": "https://github.com/frappe/india-payroll",
+    "ref": "70d65b57b13add91cfe2904bd01b7eddc12a7647"
+  },
+  "frappe_ui": {
+    "type": "frontend-library",
+    "url": "https://github.com/frappe/frappe-ui",
+    "path": "frappe-ui",
+    "ref": "863eaae9ada2edb287fc09fb21d05212bb5eebe9"
+  },
+  "hrms": {
+    "type": "local-app",
+    "path": "."
+  },
+  "smart_attendance": {
+    "type": "local-app",
+    "path": "smart_attendance"
+  }
+}

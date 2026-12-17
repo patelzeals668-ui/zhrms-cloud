@@ -1,0 +1,70 @@
+# syntax=docker/dockerfile:1.7
+
+ARG FRAPPE_DOCKER_BRANCH=version-16
+ARG FRAPPE_DOCKER_REF=632dc485163f444c053b75e0195b99503ad84b8b
+
+FROM frappe/build:${FRAPPE_DOCKER_BRANCH} AS builder
+
+ARG FRAPPE_DOCKER_BRANCH
+ARG FRAPPE_DOCKER_REF
+
+USER root
+COPY --chown=frappe:frappe . /opt/zhrms-source
+USER frappe
+
+RUN set -eux; \
+    git clone --filter=blob:none --no-checkout https://github.com/frappe/frappe_docker.git /tmp/frappe_docker; \
+    git -C /tmp/frappe_docker fetch --depth 1 origin "$FRAPPE_DOCKER_REF"; \
+    git -C /tmp/frappe_docker checkout --detach FETCH_HEAD; \
+    FRAPPE_REF="$(python3 -c 'import json; print(json.load(open("/opt/zhrms-source/production/apps.json"))["frappe"]["ref"])')"; \
+    ERPNext_REF="$(python3 -c 'import json; print(json.load(open("/opt/zhrms-source/production/apps.json"))["erpnext"]["ref"])')"; \
+    INDIA_PAYROLL_REF="$(python3 -c 'import json; print(json.load(open("/opt/zhrms-source/production/apps.json"))["india_payroll"]["ref"])')"; \
+    bench init \
+      --frappe-path=https://github.com/frappe/frappe \
+      --frappe-branch="$FRAPPE_DOCKER_BRANCH" \
+      --no-backups \
+      --verbose \
+      /home/frappe/frappe-bench; \
+    cd /home/frappe/frappe-bench; \
+    git -C apps/frappe fetch --depth 1 upstream "$FRAPPE_REF"; \
+    git -C apps/frappe checkout --detach FETCH_HEAD; \
+    git clone --filter=blob:none --no-checkout https://github.com/frappe/erpnext.git apps/erpnext; \
+    git -C apps/erpnext fetch --depth 1 origin "$ERPNext_REF"; \
+    git -C apps/erpnext checkout --detach FETCH_HEAD; \
+    git clone --filter=blob:none --no-checkout https://github.com/frappe/india-payroll.git apps/india_payroll; \
+    git -C apps/india_payroll fetch --depth 1 origin "$INDIA_PAYROLL_REF"; \
+    git -C apps/india_payroll checkout --detach FETCH_HEAD; \
+    mkdir -p apps/hrms apps/smart_attendance; \
+    cp -a /opt/zhrms-source/. apps/hrms/; \
+    cp -a /opt/zhrms-source/smart_attendance/. apps/smart_attendance/; \
+    printf '%s\n' frappe erpnext india_payroll hrms smart_attendance > sites/apps.txt; \
+    ./env/bin/pip install --no-cache-dir -e apps/hrms -e apps/smart_attendance; \
+    bench setup requirements; \
+    bench build --apps frappe erpnext india_payroll hrms smart_attendance; \
+    find apps -mindepth 1 -type d -name .git -prune -exec rm -rf {} +; \
+    chmod -R g=u /home/frappe/frappe-bench
+
+FROM frappe/base:${FRAPPE_DOCKER_BRANCH} AS runtime
+
+USER frappe
+COPY --from=builder --chown=frappe:0 /home/frappe/frappe-bench /home/frappe/frappe-bench
+WORKDIR /home/frappe/frappe-bench
+
+RUN chmod g=u /home/frappe/frappe-bench \
+    && cp -r /home/frappe/frappe-bench/sites/assets /home/frappe/frappe-bench/assets \
+    && rm -rf /home/frappe/frappe-bench/sites/assets
+
+VOLUME ["/home/frappe/frappe-bench/sites", "/home/frappe/frappe-bench/logs"]
+
+USER root
+COPY --from=builder /tmp/frappe_docker/resources/core/nginx/nginx-template.conf /templates/nginx/frappe.conf.template
+COPY --from=builder --chmod=755 /tmp/frappe_docker/resources/core/nginx/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
+COPY --from=builder /tmp/frappe_docker/resources/core/nginx/security_headers.conf /etc/nginx/snippets/security_headers.conf
+COPY --from=builder /tmp/frappe_docker/resources/core/main-entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY --from=builder /tmp/frappe_docker/resources/core/check-backend.js /usr/local/lib/check-backend.js
+COPY --from=builder /tmp/frappe_docker/resources/core/start.sh /usr/local/bin/start.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/start.sh
+
+USER frappe
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["start.sh"]

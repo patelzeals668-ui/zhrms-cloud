@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PRODUCTION_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd -- "$PRODUCTION_DIR/.." && pwd)"
+ENV_FILE="${ENV_FILE:-$PRODUCTION_DIR/.env}"
+COMPOSE_FILE="$PRODUCTION_DIR/compose.yml"
+
+if [[ ! -f "$ENV_FILE" ]]; then
+	printf 'Missing production environment file: %s\n' "$ENV_FILE" >&2
+	exit 1
+fi
+
+compose() {
+	docker compose --env-file "$ENV_FILE" --project-directory "$PRODUCTION_DIR" -f "$COMPOSE_FILE" "$@"
+}
+
+read_env_value() {
+	local key="$1"
+	awk -v key="$key" 'index($0, key "=") == 1 { sub(/^[^=]*=/, ""); print; exit }' "$ENV_FILE"
+}
+
+write_env_value() {
+	local key="$1"
+	local value="$2"
+	local temporary_file
+
+	temporary_file="$(mktemp "$PRODUCTION_DIR/.env.XXXXXX")"
+	awk -v key="$key" -v value="$value" '
+		index($0, key "=") == 1 {
+			print key "=" value
+			found = 1
+			next
+		}
+		{ print }
+		END {
+			if (!found) {
+				print key "=" value
+			}
+		}
+	' "$ENV_FILE" > "$temporary_file"
+	chmod 600 "$temporary_file"
+	mv -- "$temporary_file" "$ENV_FILE"
+}
+
+require_production_secret() {
+	local key="$1"
+	local value
+
+	value="$(read_env_value "$key")"
+	if [[ -z "$value" || "$value" == *replace-with-* || "$value" == *example.invalid* ]]; then
+		printf 'Set a real value for %s in %s\n' "$key" "$ENV_FILE" >&2
+		exit 1
+	fi
+}
+
+wait_for_healthy() {
+	local service="$1"
+	local timeout_seconds="${2:-180}"
+	local container_id
+	local state
+	local elapsed=0
+
+	container_id="$(compose ps -q "$service")"
+	if [[ -z "$container_id" ]]; then
+		printf 'Compose did not create the %s container.\n' "$service" >&2
+		return 1
+	fi
+
+	while (( elapsed < timeout_seconds )); do
+		state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
+		case "$state" in
+			healthy|running)
+				return 0
+				;;
+			unhealthy|exited|dead)
+				printf '%s container entered state %s.\n' "$service" "$state" >&2
+				compose logs --no-color "$service" >&2
+				return 1
+				;;
+		esac
+		sleep 3
+		elapsed=$((elapsed + 3))
+	done
+
+	printf 'Timed out waiting for %s to become healthy.\n' "$service" >&2
+	compose logs --no-color "$service" >&2
+	return 1
+}
+
+wait_for_completed() {
+	local service="$1"
+	local timeout_seconds="${2:-120}"
+	local container_id
+	local status
+	local exit_code
+	local elapsed=0
+
+	container_id="$(compose ps -aq "$service")"
+	if [[ -z "$container_id" ]]; then
+		printf 'Compose did not create the %s container.\n' "$service" >&2
+		return 1
+	fi
+
+	while (( elapsed < timeout_seconds )); do
+		status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
+		if [[ "$status" == "exited" ]]; then
+			exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$container_id")"
+			if [[ "$exit_code" == "0" ]]; then
+				return 0
+			fi
+			printf '%s exited with status %s.\n' "$service" "$exit_code" >&2
+			compose logs --no-color "$service" >&2
+			return 1
+		fi
+		sleep 2
+		elapsed=$((elapsed + 2))
+	done
+
+	printf 'Timed out waiting for %s to finish.\n' "$service" >&2
+	compose logs --no-color "$service" >&2
+	return 1
+}

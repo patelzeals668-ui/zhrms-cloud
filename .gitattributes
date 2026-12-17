@@ -1,0 +1,2 @@
+docker/init.sh text eol=lf
+production/scripts/*.sh text eol=lf

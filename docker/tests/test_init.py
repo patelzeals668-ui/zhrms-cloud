@@ -35,6 +35,10 @@ class InitStartupTests(unittest.TestCase):
                 "FRAPPE_BENCH_DIR": str(self.bench_dir),
                 "BENCH_LOG": str(self.bench_log),
                 "BENCH_CWD_LOG": str(self.bench_cwd_log),
+                "DB_HOST": "mariadb",
+                "DB_PORT": "3306",
+                "REDIS_CACHE": "redis://redis:6379",
+                "REDIS_QUEUE": "redis://redis:6379",
                 "PATH": f"{self.fake_bin}{os.pathsep}{env['PATH']}",
             }
         )
@@ -63,8 +67,26 @@ class InitStartupTests(unittest.TestCase):
         result = self.run_init()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.bench_calls(), ["start"])
-        self.assertEqual(self.bench_working_directories(), [str(self.bench_dir)])
+        self.assertEqual(
+            self.bench_calls(),
+            [
+                "set-config -g db_host mariadb",
+                "set-config -gp db_port 3306",
+                "set-config -g redis_cache redis://redis:6379",
+                "set-config -g redis_queue redis://redis:6379",
+                "set-config -g redis_socketio redis://redis:6379",
+                "set-config -gp socketio_port 9000",
+                "start",
+            ],
+        )
+        self.assertEqual(
+            (self.bench_dir / "sites" / "apps.txt").read_text(encoding="utf-8"),
+            "frappe\nerpnext\nindia_payroll\nhrms\nsmart_attendance\n",
+        )
+        self.assertEqual(
+            set(self.bench_working_directories()),
+            {str(self.bench_dir)},
+        )
 
     def test_missing_bench_fails_without_bootstrap(self):
         result = self.run_init()

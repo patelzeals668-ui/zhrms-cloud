@@ -1,4 +1,5 @@
-version: "3.8" # Updated version
+name: docker
+
 services:
   mariadb:
     image: mariadb:11.8
@@ -8,7 +9,7 @@ services:
       - --skip-character-set-client-handshake
       - --innodb-snapshot-isolation=OFF
     environment:
-      MYSQL_ROOT_PASSWORD: 123
+      MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-development-only-change-me}
     volumes:
       - mariadb-data:/var/lib/mysql
 
@@ -16,17 +17,34 @@ services:
     image: redis:alpine
 
   frappe:
-    image: frappe/bench:latest
-    command: bash /workspace/init.sh
+    image: zhrms-cloud-dev:local
+    build:
+      context: ..
+      dockerfile: production/Containerfile
+      args:
+        FRAPPE_DOCKER_BRANCH: version-16
+        FRAPPE_DOCKER_REF: 632dc485163f444c053b75e0195b99503ad84b8b
+    command: bash /workspace/docker/init.sh
     environment:
       - SHELL=/bin/bash
-    working_dir: /home/frappe
+      - FRAPPE_BENCH_DIR=/home/frappe/frappe-bench
+      - DB_HOST=mariadb
+      - DB_PORT=3306
+      - REDIS_CACHE=redis://redis:6379
+      - REDIS_QUEUE=redis://redis:6379
+    working_dir: /home/frappe/frappe-bench
     volumes:
-      - .:/workspace
+      - ..:/workspace
+      - ..:/home/frappe/frappe-bench/apps/hrms
+      - ../smart_attendance:/home/frappe/frappe-bench/apps/smart_attendance
+      - frappe-sites:/home/frappe/frappe-bench/sites
+      - frappe-logs:/home/frappe/frappe-bench/logs
     ports:
-      - 8000:8000
-      - 9000:9000
+      - 127.0.0.1:8000:8000
+      - 127.0.0.1:9000:9000
 
 volumes:
   mariadb-data:
   mariadb-data-v11:
+  frappe-sites:
+  frappe-logs:

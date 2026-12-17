@@ -1,0 +1,139 @@
+name: Production Build and Integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: production-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CUSTOM_IMAGE: ghcr.io/${{ github.repository }}
+      CUSTOM_TAG: ${{ github.sha }}
+      SITE_NAME: test.localhost
+      DOMAIN: test.localhost
+      ACME_EMAIL: ci@example.invalid
+      DB_ROOT_PASSWORD: ci-database-password-not-for-production
+      ADMIN_PASSWORD: ci-admin-password-not-for-production
+      RESTIC_REPOSITORY: /tmp/zhrms-ci-restic
+      RESTIC_PASSWORD: ci-restic-password-not-for-production
+      AWS_ACCESS_KEY_ID: ""
+      AWS_SECRET_ACCESS_KEY: ""
+      AWS_DEFAULT_REGION: ap-south-1
+
+    steps:
+      - name: Check out source and pinned UI submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate deployment configuration
+        run: |
+          python -m unittest production.tests.test_deployment_config -v
+          python -m compileall -q hrms smart_attendance
+          docker compose --env-file production/.env.example --profile "*" \
+            -f production/compose.yml config --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build immutable image for integration tests
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: production/Containerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            FRAPPE_DOCKER_BRANCH=version-16
+            FRAPPE_DOCKER_REF=632dc485163f444c053b75e0195b99503ad84b8b
+
+      - name: Create isolated integration environment
+        run: |
+          cat > "$RUNNER_TEMP/zhrms-ci.env" <<EOF
+          CUSTOM_IMAGE=$CUSTOM_IMAGE
+          CUSTOM_TAG=$CUSTOM_TAG
+          SITE_NAME=$SITE_NAME
+          DOMAIN=$DOMAIN
+          ACME_EMAIL=$ACME_EMAIL
+          DB_ROOT_PASSWORD=$DB_ROOT_PASSWORD
+          ADMIN_PASSWORD=$ADMIN_PASSWORD
+          RESTIC_REPOSITORY=$RESTIC_REPOSITORY
+          RESTIC_PASSWORD=$RESTIC_PASSWORD
+          AWS_ACCESS_KEY_ID=
+          AWS_SECRET_ACCESS_KEY=
+          AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION
+          EOF
+          echo "COMPOSE_PROJECT_NAME=zhrms-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+
+      - name: Start database and Frappe site
+        run: |
+          compose=(docker compose --env-file "$RUNNER_TEMP/zhrms-ci.env" \
+            --project-name "$COMPOSE_PROJECT_NAME" --project-directory "$PWD/production" \
+            -f production/compose.yml)
+          "${compose[@]}" up -d db redis-cache redis-queue
+          "${compose[@]}" run --rm -T --no-deps configurator
+          "${compose[@]}" run --rm -T --no-deps create-site
+          "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
+          "${compose[@]}" exec -T backend bench --site "$SITE_NAME" list-apps
+          "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
+            --app hrms --module hrms.controllers.tests.test_attendance_reminders
+          "${compose[@]}" exec -T frontend curl --fail --silent \
+            -H "Host: $SITE_NAME" http://127.0.0.1:8080/api/method/ping
+          "${compose[@]}" exec -T frontend curl --fail --silent \
+            -H "Host: $SITE_NAME" http://127.0.0.1:8080/hrms
+          "${compose[@]}" exec -T frontend curl --fail --silent \
+            -H "Host: $SITE_NAME" \
+            'http://127.0.0.1:8080/socket.io/?EIO=4&transport=polling'
+        shell: bash
+
+      - name: Publish reviewed main-branch image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push immutable commit image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: production/Containerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            FRAPPE_DOCKER_BRANCH=version-16
+            FRAPPE_DOCKER_REF=632dc485163f444c053b75e0195b99503ad84b8b
+
+      - name: Stop isolated integration stack
+        if: always()
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/zhrms-ci.env" \
+            --project-name "$COMPOSE_PROJECT_NAME" --project-directory "$PWD/production" \
+            -f production/compose.yml down -v --remove-orphans || true

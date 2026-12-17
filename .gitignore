@@ -39,6 +39,13 @@ demo_credentials.yaml
 # Environment files
 .env.local
 .env.*.local
+production/.env
+production/.env.*
+!production/.env.example
+production/.deployment-image-tag
+production/.deploy.lock
+production/backup-stage/
+production/backup.log
 
 # OS generated files
 ehthumbs.db

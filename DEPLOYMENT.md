@@ -1,58 +1,205 @@
 # Deployment Guide
 
-**Baseline date:** 2026-12-12
+## Historical baseline and data policy
 
-## Current development state
+The 2026-12-12 baseline recorded a development-only `hrms.localhost` site and
+an unverified archive. Its recovery checks are historical evidence, not proof
+that a production restore works. Retain the current unique Administrator
+password; do not copy it into documentation or source control. Keep the built-in
+Guest user. Do not import deleted demo databases, synthetic records, or employee
+PII. Keep customer sites, databases, and file stores isolated.
 
-The running site is `hrms.localhost` on Frappe/HRMS v17 development.
-It has 2 users, 0 companies, and 0 employees. The current site is blank and
-will not be seeded.
+The active development Docker stack was originally mounted from the legacy
+`D:\PROJECTS\HRMS\hrms\docker` folder. The updated development Compose file in
+this repository now binds the `zhrms-cloud` checkout into the bench app paths
+and binds development ports to loopback only. The legacy HRMS folder remains a
+comparison source and must not be used for new development.
 
-The active Frappe container is `docker-frappe-1`, uses
-`frappe/bench:latest`, and maps host ports 8000 and 9000. The host
-`D:\PROJECTS\HRMS\hrms\docker` directory is mounted at `/workspace`.
-The current stack is development-only and must not be exposed publicly.
+## Production topology and pinned image
 
-## Current credential and data policy
+`production/compose.yml` follows the official `frappe/frappe_docker` service
+layout: MariaDB, cache and queue Redis, configurator, backend, frontend,
+WebSockets, short/long workers, scheduler, and a Caddy reverse proxy. Only
+Caddy publishes ports 80/443 (TCP and UDP); all Frappe, MariaDB, and Redis
+services remain private. Caddy issues and renews HTTPS certificates for
+`hrms.zautomation.tech`, and redirects HTTP to HTTPS.
 
-Retain the current unique random Administrator password. Do not copy it into
-documentation or source control. Frappe's built-in Guest user remains.
+The custom image contains Frappe, ERPNext, India Payroll, the pinned
+`frappe-ui` submodule, this repository's customized HRMS, and Smart Attendance.
+Dependency revisions are in `production/apps.json`; the official Frappe Docker
+runtime scripts are checked out at the pinned revision in
+`production/compose.yml` and `production/Containerfile`. CI builds the image
+from the repository root and tags it with the full source commit SHA. The
+frontend/PWA assets are built into that image; no source checkout is mounted in
+production.
 
-Do not import the deleted demo database, old synthetic records or employee PII.
-Keep customer sites, databases and file stores isolated.
+The existing HRMS attendance-reminder, geolocation, employee PWA, payroll, and
+Smart Attendance sources were compared with the legacy checkout. Source
+content matches after normalizing Windows line endings; only generated Python
+bytecode differs. The current repository files were not replaced with the
+legacy copies. Customer-facing HRMS launcher branding uses the existing
+`THE AFTER HRMS` identity while upstream publisher, license, and source
+attribution are retained. Face/liveness options remain disabled; statutory
+payroll setup still requires qualified review.
 
-## Backup status
+## One-time VPS setup
 
-The protected 2026-12-12 archive was captured while the live site reported
-2 users, 0 companies, and 0 employees. This does not independently verify the
-archive contents against the live site. Integrity checks passed for the
-database gzip, public/private tar archives, site configuration JSON,
-repository bundle, worktree patch, untracked ZIP and container custom-source
-archive.
+Prerequisites:
 
-An isolated restore test has not been performed. Backup automation and
-production recoverability are therefore not established.
+- Docker Engine and Docker Compose v2.
+- DNS `A hrms.zautomation.tech -> 191.215.55.62`; inbound TCP 80/443 and UDP
+  443 allowed.
+- An S3-compatible bucket in a separate account/provider for encrypted Restic
+  backups.
+- The `ghcr.io/patelzeals668-ui/zhrms-cloud` package must be pullable by the
+  VPS. Either make the package public or log the VPS into GHCR with a
+  read-only package token.
+- Protect `main` with pull requests, at least one approval, and the
+  **Production Build and Integration** required status check. GitHub branch
+  protection enforces review; the workflow deploys only a successful main
+  commit.
 
-## Historical recovery evidence
+On the VPS:
 
-The 2026-12-11 temporary recovery test passed for a historical backup and
-then used a temporary site. It is not evidence that the 2026-12-12 protected
-archive is restorable. It must be retained only as historical evidence.
+```bash
+cd /opt/zhrms/zhrms-cloud
+git fetch origin main
+git checkout main
+git pull --ff-only origin main
+```
 
-## Production approach
+Create the environment file only if it does not exist. **Do not overwrite an
+existing production `.env`**:
 
-Use a separate pinned staging environment before any customer release:
+```bash
+test -f production/.env || cp production/.env.example production/.env
+chmod 600 production/.env
+nano production/.env
+```
 
-1. Pin Frappe, ERPNext, HRMS, Python, database, Redis and application commits.
-2. Resolve India Payroll source/provenance and qualified statutory validation.
-3. Use an immutable production image and supported production process, not
-   mutable `bench start`.
-4. Configure HTTPS, protected secrets, durable database/site/file storage,
-   role isolation and private-file access.
-5. Take an encrypted pre-change backup and test isolated restore and rollback.
-6. Run security, role, workflow, device, browser and requirement acceptance
-   tests before any production approval.
-7. Do not enable facial matching/liveness or statutory payroll until their
-   approved safeguards and validations are complete.
+Set strong, unique values for `DB_ROOT_PASSWORD`, `ADMIN_PASSWORD`, and
+`RESTIC_PASSWORD`; use a real S3 bucket URL in `RESTIC_REPOSITORY` and
+least-privilege S3 credentials in `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`. Keep `SITE_NAME` and `DOMAIN` as
+`hrms.zautomation.tech`. Set `ACME_EMAIL` to a monitored email address. Keep
+secrets out of GitHub variables, workflow files, and commits.
 
-No production deployment or data import is authorized by this baseline alone.
+After the reviewed `main` commit has passed **Production Build and
+Integration** and its SHA-tagged package is available to the VPS, launch with:
+
+```bash
+cd /opt/zhrms/zhrms-cloud
+production/scripts/deploy.sh --image-tag "$(git rev-parse HEAD)"
+```
+
+This pulls the immutable image, waits for MariaDB and Redis, runs the
+configurator, creates the site only when it does not exist, installs ERPNext,
+India Payroll, HRMS, and Smart Attendance, starts the production services,
+checks `/desk`, `/hrms`, the Frappe API and Socket.IO polling handshake over
+HTTPS, and installs the daily encrypted-backup cron job. It never runs
+`docker compose down` or removes named database/file volumes.
+
+To build the committed source locally on the VPS instead of pulling GHCR:
+
+```bash
+cd /opt/zhrms/zhrms-cloud
+production/scripts/deploy.sh --build
+```
+
+Local builds refuse an uncommitted repository so each image tag identifies its
+source. Subsequent reviewed updates deploy automatically after CI succeeds.
+To manually deploy a previously tested image, pass its exact SHA:
+`production/scripts/deploy.sh --image-tag <40-character-commit-sha>`.
+
+Configure these GitHub repository secrets for `production-deploy.yml`:
+
+| Secret | Value |
+| --- | --- |
+| `VPS_HOST` | `191.215.55.62` |
+| `VPS_USER` | SSH account that owns `/opt/zhrms/zhrms-cloud` and can use Docker |
+| `VPS_SSH_PRIVATE_KEY` | Private key for that account |
+| `VPS_KNOWN_HOSTS` | Verified SSH host-key line for the VPS |
+
+Set the repository variable `DEPLOY_PATH` to `/opt/zhrms/zhrms-cloud`. If
+required by release policy, configure the GitHub `production` environment to
+require an additional approval.
+
+## Persistent data, backups, and restore
+
+Named Compose volumes persist MariaDB (`db-data`), Frappe site configuration
+and employee files (`sites`), queued jobs (`redis-queue-data`), and Caddy
+certificates (`caddy-data`/`caddy-config`). Only the Redis cache is disposable.
+
+The daily backup runs `bench backup --with-files`, encrypts the database and
+file archives with Restic, uploads to `RESTIC_REPOSITORY`, and applies a
+7-daily/4-weekly/12-monthly retention policy. After a successful remote upload,
+two recent local Frappe backup sets are retained for short-term recovery. Local
+backup files are sensitive and are not encrypted; protect the Docker data
+volume and restrict VPS access. Restic snapshots are encrypted using
+`RESTIC_PASSWORD`; store that password separately from VPS and bucket
+credentials. The backup log is `production/backup.log`.
+
+Run a backup manually:
+
+```bash
+cd /opt/zhrms/zhrms-cloud
+production/scripts/backup.sh manual
+```
+
+List remote snapshot IDs:
+
+```bash
+docker compose --env-file production/.env --project-directory production \
+  -f production/compose.yml run --rm backup snapshots
+```
+
+Restore replaces the site's database and public/private files. Verify the
+snapshot ID and include the explicit `--confirm` flag:
+
+```bash
+cd /opt/zhrms/zhrms-cloud
+production/scripts/restore.sh --snapshot <snapshot-id> --confirm
+```
+
+The script backs up the current site first, restores into a separate named
+staging volume, stops web/worker services, restores database and files,
+migrates, restarts services, and checks HTTPS health. It leaves services
+stopped if restoration fails. The `--rollback` mode is reserved for deployment
+recovery and does not back up a partially migrated database.
+
+For disaster recovery on a replacement VPS, check out the exact application
+commit, restore the protected `.env` and Restic password, bring up the stack
+and create the site's configuration, then run the restore command above. Do
+not remove an existing database volume while diagnosing a failed restore.
+
+## Upgrade and rollback
+
+Before migrating an existing site, `deploy.sh` stores an encrypted
+pre-deployment snapshot. It enables maintenance mode, stops workers and
+frontend traffic, runs `bench migrate` on the new image, restarts services, and
+runs HTTPS smoke checks. If migration or a health check fails, it selects the
+previous SHA image and restores the pre-deployment database/files snapshot.
+Review logs with:
+
+```bash
+docker compose --env-file production/.env --project-directory production \
+  -f production/compose.yml logs --tail=200
+```
+
+If automatic rollback reports an error, keep the site in maintenance mode and
+use the explicit restore steps above with the pre-deployment snapshot ID. Do
+not reset volumes as a recovery shortcut.
+
+## Local development synchronization
+
+From the repository root, apply the updated bind mounts without deleting the
+existing MariaDB volume:
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --force-recreate frappe
+```
+
+Changes made in this checkout are immediately visible inside the running
+development container. Development ports 8000 and 9000 bind to `127.0.0.1`;
+do not expose the development stack publicly. Never run `down -v` on this
+development project.
