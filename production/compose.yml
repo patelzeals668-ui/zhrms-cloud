@@ -75,12 +75,16 @@ services:
         bench set-config -gp webserver_port 8000
         bench set-config -g host_name "https://$$SITE_NAME"
         bench set-config -gp cookie_secure true
+        if [[ -n "$$PUSH_RELAY_SERVER_URL" ]]; then
+          bench set-config -g push_relay_server_url "$$PUSH_RELAY_SERVER_URL"
+        fi
     environment:
       BACKEND: backend:8000
       DB_HOST: db
       DB_PORT: "3306"
       REDIS_CACHE: redis-cache:6379
       REDIS_QUEUE: redis-queue:6379
+      PUSH_RELAY_SERVER_URL: ${PUSH_RELAY_SERVER_URL:-}
       SITE_NAME: ${SITE_NAME:?Set SITE_NAME}
     volumes:
       - sites:/home/frappe/frappe-bench/sites

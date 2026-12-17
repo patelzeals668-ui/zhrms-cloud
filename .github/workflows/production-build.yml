@@ -99,10 +99,15 @@ jobs:
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" list-apps
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
             --app hrms --module hrms.controllers.tests.test_attendance_reminders
+          "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
+            --app smart_attendance --module smart_attendance.tests.test_api
           "${compose[@]}" exec -T frontend curl --fail --silent \
             -H "Host: $SITE_NAME" http://127.0.0.1:8080/api/method/ping
           "${compose[@]}" exec -T frontend curl --fail --silent \
             -H "Host: $SITE_NAME" http://127.0.0.1:8080/hrms
+          "${compose[@]}" exec -T frontend curl --fail --silent \
+            -H "Host: $SITE_NAME" \
+            http://127.0.0.1:8080/assets/hrms/frontend/sw.js
           "${compose[@]}" exec -T frontend curl --fail --silent \
             -H "Host: $SITE_NAME" \
             'http://127.0.0.1:8080/socket.io/?EIO=4&transport=polling'

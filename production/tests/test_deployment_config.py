@@ -55,6 +55,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
     def test_configurator_has_a_valid_internal_backend_address(self):
         environment = self.compose["services"]["configurator"]["environment"]
         self.assertEqual(environment["BACKEND"], "backend:8000")
+        self.assertIn("PUSH_RELAY_SERVER_URL", environment)
 
     def test_only_https_proxy_publishes_ports(self):
         services_with_ports = {

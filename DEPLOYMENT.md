@@ -84,6 +84,14 @@ least-privilege S3 credentials in `AWS_ACCESS_KEY_ID` and
 `hrms.zautomation.tech`. Set `ACME_EMAIL` to a monitored email address. Keep
 secrets out of GitHub variables, workflow files, and commits.
 
+For GPS attendance, enable **Allow Geolocation Tracking** in HR Settings and
+configure approved Shift Locations and radii before employee punches. For
+employee PWA push notifications, set `PUSH_RELAY_SERVER_URL` to the approved
+Frappe Notification Relay endpoint and enable push in **Push Notification
+Settings**; the relay must provide the Firebase web config and VAPID key.
+Without that external relay configuration, HTTPS, the PWA, and GPS attendance
+work, but push notifications remain disabled.
+
 After the reviewed `main` commit has passed **Production Build and
 Integration** and its SHA-tagged package is available to the VPS, launch with:
 
