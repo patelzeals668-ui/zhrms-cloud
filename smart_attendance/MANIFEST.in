@@ -1,0 +1,2 @@
+include modules.txt
+recursive-include smart_attendance/public *

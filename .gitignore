@@ -1,0 +1,45 @@
+.DS_Store
+*.pyc
+*.egg-info
+*.swp
+tags
+hrms/public/dist
+hrms/public/app_builds
+hrms/public/node_modules
+hrms/docs/current
+node_modules/
+dist/
+__pycache__/
+
+# build/
+.vscode
+.vs
+node_modules
+*debug.log
+hrms/docs/current
+hrms/public/frontend
+hrms/www/hrms.html
+hrms/public/roster
+hrms/www/roster.html
+
+# Frappe Bench
+sites/*/private/
+sites/*/public/files/
+sites/*/private/backups/
+sites/*/logs/
+sites/*/config.json
+*.sqlite3
+
+# Demo credentials (NEVER COMMIT)
+demo_credentials.json
+demo_credentials.yaml
+*.credentials.json
+*.credentials.yaml
+
+# Environment files
+.env.local
+.env.*.local
+
+# OS generated files
+ehthumbs.db
+Desktop.ini
