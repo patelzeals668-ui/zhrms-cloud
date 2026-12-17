@@ -47,7 +47,7 @@ RUN set -eux; \
         commit --allow-empty -m "Initialize build metadata"; \
     done; \
     bench setup requirements; \
-    bench build --apps frappe erpnext india_payroll hrms smart_attendance; \
+    bench build --production --apps frappe,erpnext,india_payroll,hrms,smart_attendance; \
     find apps -mindepth 1 -type d -name .git -prune -exec rm -rf {} +; \
     chmod -R g=u /home/frappe/frappe-bench
 
