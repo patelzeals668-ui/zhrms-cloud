@@ -1,5 +1,6 @@
 import json
 import subprocess
+import os
 import unittest
 from pathlib import Path
 
@@ -25,10 +26,15 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
                 "--format",
                 "json",
             ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
+           cwd=ROOT,
+env={
+    key: value
+    for key, value in os.environ.items()
+    if key not in {"SITE_NAME", "DOMAIN"}
+},
+capture_output=True,
+text=True,
+check=False,
         )
         if result.returncode:
             raise AssertionError(result.stderr)
