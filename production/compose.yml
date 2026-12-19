@@ -75,16 +75,12 @@ services:
         bench set-config -gp webserver_port 8000
         bench set-config -g host_name "https://$$SITE_NAME"
         bench set-config -gp cookie_secure true
-        if [[ -n "$$PUSH_RELAY_SERVER_URL" ]]; then
-          bench set-config -g push_relay_server_url "$$PUSH_RELAY_SERVER_URL"
-        fi
     environment:
       BACKEND: backend:8000
       DB_HOST: db
       DB_PORT: "3306"
       REDIS_CACHE: redis-cache:6379
       REDIS_QUEUE: redis-queue:6379
-      PUSH_RELAY_SERVER_URL: ${PUSH_RELAY_SERVER_URL:-}
       SITE_NAME: ${SITE_NAME:?Set SITE_NAME}
     volumes:
       - sites:/home/frappe/frappe-bench/sites
@@ -185,10 +181,18 @@ services:
 
   queue-short:
     <<: *app-defaults
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase_service_account
+    secrets:
+      - firebase_service_account
     command: ["bench", "worker", "--queue", "short,default"]
 
   queue-long:
     <<: *app-defaults
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase_service_account
+    secrets:
+      - firebase_service_account
     command: ["bench", "worker", "--queue", "long,default,short"]
 
   scheduler:
@@ -237,6 +241,10 @@ services:
       - find /data/restore -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
     volumes:
       - restore-stage:/data/restore
+
+secrets:
+  firebase_service_account:
+    file: ${FIREBASE_CREDENTIAL_FILE:-/opt/zhrms/secrets/firebase-service-account.json}
 
 volumes:
   db-data:

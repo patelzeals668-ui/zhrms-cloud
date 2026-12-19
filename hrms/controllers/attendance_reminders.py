@@ -232,7 +232,9 @@ def process_reminder(
 			{
 				"pwa_notification": notification.name,
 				"push_submission_status": notification.push_submission_status,
-				"status": notification.push_submission_status,
+				"status": "Pending"
+				if notification.push_submission_status == "Not Attempted"
+				else notification.push_submission_status,
 				"last_error": notification.push_error or "",
 			},
 			update_modified=False,

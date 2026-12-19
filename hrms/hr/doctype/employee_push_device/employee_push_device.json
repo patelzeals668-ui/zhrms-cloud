@@ -1,0 +1,45 @@
+{
+ "doctype": "DocType",
+ "name": "Employee Push Device",
+ "module": "HR",
+ "engine": "InnoDB",
+ "autoname": "field:device_key",
+ "creation": "2026-12-19 00:00:00",
+ "modified": "2026-12-19 00:00:00",
+ "field_order": [
+  "device_key",
+  "employee_user",
+  "token"
+ ],
+ "fields": [
+  {
+   "fieldname": "device_key",
+   "fieldtype": "Data",
+   "label": "Device ID",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "employee_user",
+   "fieldtype": "Link",
+   "label": "User",
+   "read_only": 1,
+   "options": "User",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "token",
+   "fieldtype": "Password",
+   "label": "Registration Token",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

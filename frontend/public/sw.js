@@ -21,6 +21,7 @@ try {
 		const data = payload?.data || {}
 		const notificationTitle = data.title || payload?.notification?.title || "HRMS"
 		let notificationOptions = {
+			tag: data.tag,
 			body: data.body || payload?.notification?.body || "",
 			vibrate: [200, 100, 200],
 			data: {

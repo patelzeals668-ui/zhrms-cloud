@@ -2,6 +2,8 @@ import frappe
 from frappe.boot import load_translations
 from frappe.utils.jinja_globals import is_rtl
 
+from hrms.api.employee_push import web_config
+
 no_cache = 1
 
 
@@ -27,7 +29,7 @@ def get_boot():
 		{
 			"site_name": frappe.local.site,
 			"socketio_port": frappe.conf.get("socketio_port") or 9000,
-			"push_relay_server_url": frappe.conf.get("push_relay_server_url") or "",
+			"employee_push": web_config(),
 			"default_route": get_default_route(),
 		}
 	)

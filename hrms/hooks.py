@@ -269,10 +269,13 @@ doc_events = {
 # Scheduled Tasks
 # ---------------
 
+on_logout = "hrms.api.employee_push.on_logout"
+
 scheduler_events = {
 	"all": [
 		"hrms.hr.doctype.interview.interview.send_interview_reminder",
 		"hrms.controllers.attendance_reminders.run_attendance_reminders",
+		"hrms.api.employee_push.retry_submissions",
 	],
 	"hourly_long": [
 		"hrms.hr.doctype.shift_type.shift_type.update_last_sync_of_checkin",

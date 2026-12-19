@@ -57,7 +57,8 @@ class EmployeeCheckin(Document):
 		self.validate_time_change()
 		self.fetch_shift()
 		self.set_geolocation()
-		self.validate_distance_from_shift_location()
+		if not frappe.flags.get("smart_attendance_punch"):
+			self.validate_distance_from_shift_location()
 
 	def validate_duplicate_log(self):
 		doc = frappe.db.exists(
