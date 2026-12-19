@@ -73,6 +73,90 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 			{"80", "443"},
 		)
 
+	def test_integration_diagnostics_run_before_stack_cleanup(self):
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("      - name: Capture integration diagnostics", workflow)
+		self.assertIn("      - name: Stop isolated integration stack", workflow)
+		diagnostics_start = workflow.index("      - name: Capture integration diagnostics")
+		cleanup_start = workflow.index("      - name: Stop isolated integration stack")
+		diagnostics = workflow[diagnostics_start:cleanup_start]
+
+		self.assertIn("if: always()", diagnostics)
+		self.assertIn("docker inspect", diagnostics)
+		self.assertIn("State.Health.Log", diagnostics)
+		for service in (
+			"backend",
+			"db",
+			"redis-cache",
+			"redis-queue",
+			"scheduler",
+			"queue-short",
+			"queue-long",
+		):
+			self.assertIn(service, diagnostics)
+
+	def test_deploy_script_checks_firebase_and_has_valid_rollback(self):
+		script_path = PRODUCTION / "scripts" / "deploy.sh"
+		script = script_path.read_text(encoding="utf-8")
+		syntax = subprocess.run(
+			[os.environ.get("BASH", "bash"), "-n", str(script_path)],
+			cwd=ROOT,
+			capture_output=True,
+			text=True,
+			check=False,
+		)
+		self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
+		self.assertIn(
+			'test -s "$GOOGLE_APPLICATION_CREDENTIALS" && '
+			'test -r "$GOOGLE_APPLICATION_CREDENTIALS"',
+			script,
+		)
+		self.assertNotIn("\\'test -s", script)
+		rollback = script.split("rollback_on_error() {", 1)[1].split(
+			"\n}\ntrap rollback_on_error ERR", 1
+		)[0]
+		for expected in (
+			"compose pull backend",
+			"verify_firebase_credentials",
+			"compose up -d db redis-cache redis-queue configurator backend",
+			'restore.sh" --snapshot "$PRE_DEPLOY_SNAPSHOT" --rollback',
+		):
+			self.assertIn(expected, rollback)
+		self.assertNotIn("down -v", rollback)
+
+	def test_integration_workflow_checks_firebase_import_and_worker_secrets(self):
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(
+			encoding="utf-8"
+		)
+		startup_start = workflow.index("      - name: Start database and Frappe site")
+		publish_start = workflow.index("      - name: Publish reviewed main-branch image")
+		startup = workflow[startup_start:publish_start]
+
+		self.assertIn("./env/bin/python -c", startup)
+		self.assertIn("import firebase_admin", startup)
+		self.assertIn('test -r "$GOOGLE_APPLICATION_CREDENTIALS"', startup)
+		self.assertIn('for worker in queue-short queue-long', startup)
+
+	def test_runtime_image_installs_procps_for_flow_process_checks(self):
+		containerfile = (PRODUCTION / "Containerfile").read_text(encoding="utf-8")
+		self.assertRegex(
+			containerfile,
+			r"(?s)apt-get install.*?procps",
+		)
+
+	def test_fix_branch_runs_integration_without_publishing(self):
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("push:\n    branches: [main, 'fix/**']", workflow)
+		self.assertEqual(
+			workflow.count("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+			2,
+		)
+
 	def test_custom_image_and_site_are_immutable_domain_specific(self):
 		services = self.compose["services"]
 		self.assertEqual(services["backend"]["image"], services["frontend"]["image"])

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'fix/**']
   workflow_dispatch:
 
 permissions:
@@ -98,6 +98,12 @@ jobs:
           "${compose[@]}" run --rm -T --no-deps configurator
           "${compose[@]}" run --rm -T --no-deps create-site
           "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
+          for worker in queue-short queue-long; do
+            "${compose[@]}" exec -T "$worker" sh -ec \
+              'test -r "$GOOGLE_APPLICATION_CREDENTIALS"'
+          done
+          "${compose[@]}" exec -T backend ./env/bin/python -c \
+            'import firebase_admin'
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" set-config -p allow_tests true
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" list-apps
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
@@ -138,6 +144,35 @@ jobs:
           build-args: |
             FRAPPE_DOCKER_BRANCH=version-16
             FRAPPE_DOCKER_REF=632dc485163f444c053b75e0195b99503ad84b8b
+
+      - name: Capture integration diagnostics
+        if: always()
+        run: |
+          set +e
+          project_name="${COMPOSE_PROJECT_NAME:-zhrms-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
+          env_file="$RUNNER_TEMP/zhrms-ci.env"
+          if [[ ! -f "$env_file" ]]; then
+            echo "Integration environment was not created; no Compose logs are available."
+            exit 0
+          fi
+
+          compose=(docker compose --env-file "$env_file" \
+            --project-name "$project_name" --project-directory "$PWD/production" \
+            -f production/compose.yml)
+          echo "=== Integration container status ==="
+          "${compose[@]}" ps -a
+          echo "=== Backend healthcheck history ==="
+          backend_id="$("${compose[@]}" ps -aq backend | head -n 1)"
+          if [[ -n "$backend_id" ]]; then
+            docker inspect --format '{{json .State.Health.Log}}' "$backend_id"
+          else
+            echo "No backend container was created."
+          fi
+          for service in backend db redis-cache redis-queue scheduler queue-short queue-long; do
+            echo "=== $service logs ==="
+            "${compose[@]}" logs --no-color "$service"
+          done
+        shell: bash
 
       - name: Stop isolated integration stack
         if: always()
