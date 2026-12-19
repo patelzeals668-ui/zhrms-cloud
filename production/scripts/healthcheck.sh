@@ -1,31 +1,36 @@
 #!/usr/bin/env bash
-
 set -Eeuo pipefail
+
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-DOMAIN="${DOMAIN:-$(read_env_value DOMAIN)}"
-if [[ -z "$DOMAIN" ]]; then
-	printf 'DOMAIN is not configured in %s\n' "$ENV_FILE" >&2
-	exit 1
-fi
+sites="$("$SCRIPT_DIR/list-sites.sh")"
+[[ -n "$sites" ]]
 
-BASE_URL="https://$DOMAIN"
-CURL=(curl --fail --silent --show-error --location --max-time 20)
+while IFS= read -r site; do
+    [[ -n "$site" ]] || continue
 
-check_url() {
-	local path="$1"
-	"${CURL[@]}" "$BASE_URL$path" >/dev/null
-	printf 'OK %s%s\n' "$BASE_URL" "$path"
-}
+    BASE_URL="https://$site"
 
-ping_response="$("${CURL[@]}" "$BASE_URL/api/method/ping")"
-if [[ "$ping_response" != *pong* ]]; then
-	printf 'Frappe ping returned an unexpected response.\n' >&2
-	exit 1
-fi
-printf 'OK %s/api/method/ping\n' "$BASE_URL"
+    echo "===== Checking $site ====="
 
-check_url /desk
-check_url /hrms
-"${CURL[@]}" "$BASE_URL/socket.io/?EIO=4&transport=polling" >/dev/null
-printf 'OK %s/socket.io/ (polling handshake)\n' "$BASE_URL"
+    response="$(curl --fail --silent --show-error \
+        --retry 5 --retry-delay 5 --max-time 30 \
+        "$BASE_URL/api/method/ping")"
+
+    [[ "$response" == *pong* ]]
+
+    for path in /login /desk /hrms; do
+        curl --fail --silent --show-error \
+            --location --max-time 30 \
+            "$BASE_URL$path" >/dev/null
+
+        echo "PASS: $BASE_URL$path"
+    done
+
+    curl --fail --silent --show-error --max-time 30 \
+        "$BASE_URL/socket.io/?EIO=4&transport=polling" \
+        >/dev/null
+
+    echo "PASS: Socket.IO $site"
+
+done <<< "$sites"

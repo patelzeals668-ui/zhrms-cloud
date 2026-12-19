@@ -25,7 +25,7 @@ while (($#)); do
 	esac
 done
 
-exec 9>"$PRODUCTION_DIR/.deploy.lock"
+exec 9>"${DEPLOY_LOCK_FILE:-$PRODUCTION_DIR/.deploy.lock}"
 if ! flock -n 9; then
 	printf 'Another production deployment is already running.\n' >&2
 	exit 1
@@ -90,58 +90,62 @@ site_status="$(compose run --rm -T --no-deps --entrypoint bash backend -ec '
 	fi
 ')"
 
+
 PREVIOUS_TAG=""
-PRE_DEPLOY_SNAPSHOT=""
-if [[ "$site_status" == *site-present* ]]; then
-	PREVIOUS_TAG="$(cat "$PRODUCTION_DIR/.deployment-image-tag" 2>/dev/null || read_env_value CUSTOM_TAG)"
-	if [[ ! "$PREVIOUS_TAG" =~ ^[0-9a-f]{40}$ ]]; then
-		printf 'Existing site found but no previous immutable image tag is recorded; refusing migration.\n' >&2
-		exit 1
-	fi
-	if [[ "$PREVIOUS_TAG" != "$IMAGE_TAG" ]]; then
-		PRE_DEPLOY_SNAPSHOT="$("$SCRIPT_DIR/backup.sh" "predeploy-$IMAGE_TAG")"
-		if [[ ! "$PRE_DEPLOY_SNAPSHOT" =~ ^[[:xdigit:]]{8,64}$ ]]; then
-			printf 'Pre-deployment backup did not return a valid Restic snapshot ID.\n' >&2
-			exit 1
-		fi
-	fi
-fi
+PRE_DEPLOY_MANIFEST=""
 
-rollback_on_error() {
-	local status="$?"
-	trap - ERR
-	if [[ -n "$PRE_DEPLOY_SNAPSHOT" && -n "$PREVIOUS_TAG" ]]; then
-		printf 'Deployment failed; restoring snapshot %s and image %s.\n' "$PRE_DEPLOY_SNAPSHOT" "$PREVIOUS_TAG" >&2
-		export CUSTOM_TAG="$PREVIOUS_TAG"
-		if compose pull backend \
-			&& verify_firebase_credentials \
-			&& compose up -d db redis-cache redis-queue configurator backend \
-			&& "$SCRIPT_DIR/restore.sh" --snapshot "$PRE_DEPLOY_SNAPSHOT" --rollback; then
-			printf 'Database, files and image were rolled back to the pre-deployment state.\n' >&2
-		else
-			printf 'Automatic rollback did not complete. Keep the site in maintenance mode and use DEPLOYMENT.md recovery steps.\n' >&2
-		fi
-	else
-		printf 'Deployment failed before a recoverable existing-site deployment was active; no database was deleted.\n' >&2
-	fi
-	exit "$status"
+tenant_command() {
+    local site="$1"
+    shift
+    compose run --rm -T --no-deps backend \
+        bench --site "$site" "$@"
 }
-trap rollback_on_error ERR
 
-if [[ "$site_status" == *site-absent* ]]; then
-	compose run --rm -T --no-deps create-site
+deployment_failed() {
+    local status="$?"
+    trap - ERR
+
+    compose stop proxy frontend websocket scheduler queue-short queue-long backend || true
+
+    printf 'Deployment failed. Application services stopped for safe recovery.\n' >&2
+    printf 'Previous image: %s\n' "$PREVIOUS_TAG" >&2
+    printf 'Recovery manifest: %s\n' "$PRE_DEPLOY_MANIFEST" >&2
+    exit "$status"
+}
+
+if [[ "$site_status" == *site-present* ]]; then
+    PREVIOUS_TAG="$(cat "$PRODUCTION_DIR/.deployment-image-tag" 2>/dev/null || read_env_value CUSTOM_TAG)"
+
+    [[ "$PREVIOUS_TAG" =~ ^[0-9a-f]{40}$ ]]
+
+    sites="$("$SCRIPT_DIR/list-sites.sh")"
+    [[ -n "$sites" ]]
+
+    trap deployment_failed ERR
+
+    while IFS= read -r site; do
+        [[ -n "$site" ]] || continue
+        tenant_command "$site" set-maintenance-mode on
+    done <<< "$sites"
+
+    compose stop proxy frontend websocket scheduler queue-short queue-long backend
+
+    PRE_DEPLOY_MANIFEST="$(CUSTOM_TAG="$PREVIOUS_TAG" "$SCRIPT_DIR/backup-all-sites.sh" "predeploy-$IMAGE_TAG")"
+    test -s "$PRE_DEPLOY_MANIFEST"
+
+    "$SCRIPT_DIR/migrate-all-sites.sh"
+
+    while IFS= read -r site; do
+        [[ -n "$site" ]] || continue
+        tenant_command "$site" set-maintenance-mode off
+    done <<< "$sites"
 else
-	compose run --rm -T --no-deps --entrypoint bash backend -ec \
-		'bench --site "$SITE_NAME" set-maintenance-mode on'
-	compose stop frontend websocket scheduler queue-short queue-long
-	compose up -d backend
-	compose run --rm -T --no-deps backend bench --site "$SITE_NAME" migrate
+    trap deployment_failed ERR
+    compose run --rm -T --no-deps create-site
 fi
 
 compose up -d
-if [[ "$site_status" == *site-present* ]]; then
-	compose exec -T backend bench --site "$SITE_NAME" set-maintenance-mode off
-fi
+wait_for_healthy backend 300
 "$SCRIPT_DIR/healthcheck.sh"
 
 printf '%s\n' "$IMAGE_TAG" > "$PRODUCTION_DIR/.deployment-image-tag"
@@ -153,7 +157,7 @@ if command -v crontab >/dev/null 2>&1; then
 	(crontab -l 2>/dev/null || true) | grep -Fv '# zhrms-cloud-backup' > "$cron_file" || true
 	printf '%s /bin/bash %q >> %q 2>&1 # zhrms-cloud-backup\n' \
 		"${BACKUP_CRON_SCHEDULE:-20 2 * * *}" \
-		"$SCRIPT_DIR/backup.sh" \
+		"$SCRIPT_DIR/backup-all-sites.sh" \
 		"$PRODUCTION_DIR/backup.log" >> "$cron_file"
 	crontab "$cron_file"
 	rm -f -- "$cron_file"

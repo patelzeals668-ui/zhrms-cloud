@@ -53,3 +53,5 @@ Desktop.ini
 
 **/firebase-service-account*.json
 **/*firebase-adminsdk*.json
+
+/production/backup-manifests/

@@ -14,7 +14,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 compose() {
-	docker compose --env-file "$ENV_FILE" --project-directory "$PRODUCTION_DIR" -f "$COMPOSE_FILE" "$@"
+	docker compose --project-name "${COMPOSE_PROJECT_NAME:-zhrms-production}" --env-file "$ENV_FILE" --project-directory "$PRODUCTION_DIR" -f "$COMPOSE_FILE" "$@"
 }
 
 read_env_value() {
@@ -27,7 +27,7 @@ write_env_value() {
 	local value="$2"
 	local temporary_file
 
-	temporary_file="$(mktemp "$PRODUCTION_DIR/.env.XXXXXX")"
+	temporary_file="$(mktemp "${ENV_FILE}.XXXXXX")"
 	awk -v key="$key" -v value="$value" '
 		index($0, key "=") == 1 {
 			print key "=" value
