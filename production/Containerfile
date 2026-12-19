@@ -64,6 +64,10 @@ RUN chmod g=u /home/frappe/frappe-bench \
 VOLUME ["/home/frappe/frappe-bench/sites", "/home/frappe/frappe-bench/logs"]
 
 USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends procps \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=builder /tmp/frappe_docker/resources/core/nginx/nginx-template.conf /templates/nginx/frappe.conf.template
 COPY --from=builder --chmod=755 /tmp/frappe_docker/resources/core/nginx/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
 COPY --from=builder /tmp/frappe_docker/resources/core/nginx/security_headers.conf /etc/nginx/snippets/security_headers.conf

@@ -106,6 +106,7 @@ services:
         fi
         bench new-site "$$SITE_NAME" \
           --mariadb-root-username root \
+          --mariadb-user-host-login-scope "%" \
           --mariadb-root-password "$$DB_ROOT_PASSWORD" \
           --admin-password "$$ADMIN_PASSWORD"
         for app in erpnext india_payroll hrms smart_attendance; do
