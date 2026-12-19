@@ -71,7 +71,9 @@ jobs:
 
       - name: Create isolated integration environment
         run: |
+          touch "$RUNNER_TEMP/unused-firebase-credential"
           cat > "$RUNNER_TEMP/zhrms-ci.env" <<EOF
+          FIREBASE_CREDENTIAL_FILE=$RUNNER_TEMP/unused-firebase-credential
           CUSTOM_IMAGE=$CUSTOM_IMAGE
           CUSTOM_TAG=$CUSTOM_TAG
           SITE_NAME=$SITE_NAME
@@ -96,6 +98,7 @@ jobs:
           "${compose[@]}" run --rm -T --no-deps configurator
           "${compose[@]}" run --rm -T --no-deps create-site
           "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
+          "${compose[@]}" exec -T backend bench --site "$SITE_NAME" set-config -p allow_tests true
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" list-apps
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
             --app hrms --module hrms.controllers.tests.test_attendance_reminders

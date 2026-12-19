@@ -1,0 +1,80 @@
+{
+ "doctype": "DocType",
+ "name": "Push Submission",
+ "module": "HR",
+ "engine": "InnoDB",
+ "autoname": "field:delivery_key",
+ "creation": "2026-12-19 00:00:00",
+ "modified": "2026-12-19 00:00:00",
+ "field_order": [
+  "delivery_key",
+  "notification",
+  "device",
+  "status",
+  "attempts",
+  "next_attempt",
+  "receipt",
+  "detail"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_key",
+   "fieldtype": "Data",
+   "label": "Delivery ID",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "notification",
+   "fieldtype": "Link",
+   "label": "PWA Notification",
+   "read_only": 1,
+   "options": "PWA Notification",
+   "search_index": 1
+  },
+  {
+   "fieldname": "device",
+   "fieldtype": "Data",
+   "label": "Device ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Data",
+   "label": "Status",
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_attempt",
+   "fieldtype": "Datetime",
+   "label": "Next Attempt",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receipt",
+   "fieldtype": "Data",
+   "label": "FCM Message ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "detail",
+   "fieldtype": "Data",
+   "label": "Submission Detail",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

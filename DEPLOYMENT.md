@@ -86,13 +86,60 @@ secrets out of GitHub variables, workflow files, and commits.
 
 Set the site time zone to `Asia/Kolkata` and verify company country/currency
 and India statutory payroll settings before processing payroll. For GPS
-attendance, enable **Allow Geolocation Tracking** in HR Settings and configure
-approved Shift Locations and radii before employee punches. For employee PWA
-push notifications, set `PUSH_RELAY_SERVER_URL` to the approved Frappe
-Notification Relay endpoint and enable push in **Push Notification Settings**;
-the relay must provide the Firebase web config and VAPID key. Without that
-external relay configuration, HTTPS, the PWA, and GPS attendance work, but
-push notifications remain disabled.
+attendance, enable **Allow Geolocation Tracking** in HR Settings for employee punches. Shift Location is optional for the Smart Attendance PWA.
+The site setting `smart_attendance_max_accuracy_m` controls the maximum accepted
+horizontal error in meters (default 100). The phone samples for up to 20 seconds.
+The server checks coordinate ranges, accuracy, freshness, camera evidence and
+the employee's current punch state before recording the server time.
+
+### Firebase attendance release
+
+Use a separate Firebase project and an HTTPS staging site for handset acceptance.
+On the Hostinger VPS, keep the production credential at
+`/opt/zhrms/secrets/firebase-service-account.json`. Use a service account with
+FCM send permission for `zhrms-production`. Only queue-short and queue-long
+mount the credential. Before switching images, set the file's host group to the
+numeric primary GID of the Frappe user in the reviewed image. With rootful Docker:
+
+```bash
+worker_gid=$(docker run --rm --entrypoint id "$REVIEWED_IMAGE" -g)
+sudo chown root:"$worker_gid" /opt/zhrms/secrets/firebase-service-account.json
+sudo chmod 0750 /opt/zhrms/secrets
+sudo chmod 0440 /opt/zhrms/secrets/firebase-service-account.json
+```
+
+For user-namespace remapping, use the corresponding mapped host GID. The
+deployment script tests readability as the worker user before migration.
+Record the previous immutable tag and verify the database and private-file
+backup. Build and migrate the isolated site first. After migration, configure
+the public Web App identifiers and public Web Push certificate from the matching
+Firebase project on that site. Run inside the backend container:
+
+```bash
+bench --site "$SITE_NAME" set-config --parse firebase_web_config \
+  '{"projectId":"zhrms-production","messagingSenderId":"569361984834","appId":"1:569361984834:web:eeecb1b76070bec9d6ecdb","apiKey":"REPLACE_WITH_WEB_API_KEY"}'
+bench --site "$SITE_NAME" set-config firebase_vapid_public_key 'REPLACE_WITH_PUBLIC_VAPID_KEY'
+bench --site "$SITE_NAME" clear-cache
+```
+
+Reload the installed PWA, enable push in App Settings, then open **Employee
+Push Device** in Desk as a System Manager. Select the device registered to the
+test employee and use **Send test notification**. Repeat with the PWA focused,
+backgrounded, closed, and the handset locked. Record OS, browser, time received
+and tap destination for each attempt. Inspect **Push Submission** for the FCM
+message ID. An accepted submission still needs a handset observation. Repeat
+after disabling notifications and after signing out on a shared phone.
+
+Before promoting the image, verify parallel punches and a 300-employee shift
+on an isolated site. Confirm unique Employee Checkins, private camera files,
+the actual client-site coordinates and matching submission counts. Hold the
+release on loss, duplicates, expired eligible reminders, or a failed device
+state. To suspend direct sends, clear the site's public VAPID setting and clear
+cache. For application rollback, drain the workers, redeploy the recorded prior
+image and matching Compose revision, then verify asset and worker health.
+Retain the additive device and submission tables and intervening punches.
+Exercise database restoration on a separate site before considering recovery
+of live data.
 
 After the reviewed `main` commit has passed **Production Build and
 Integration** and its SHA-tagged package is available to the VPS, launch with:

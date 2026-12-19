@@ -13,3 +13,5 @@ production/*.log
 production/.deployment-image-tag
 production/.deploy.lock
 docker/installation.log
+**/firebase-service-account*.json
+**/*firebase-adminsdk*.json

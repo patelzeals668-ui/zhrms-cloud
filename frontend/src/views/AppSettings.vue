@@ -92,7 +92,7 @@ const isLoading = ref(false)
 const disablePushSetting = computed(() => {
 	return (
 		!(
-			window.frappe?.boot.push_relay_server_url &&
+			window.frappe?.boot?.employee_push &&
 			arePushNotificationsEnabled.data
 		) || isLoading.value
 	)
@@ -100,7 +100,7 @@ const disablePushSetting = computed(() => {
 
 const description = computed(() => {
 	return !(
-		window.frappe?.boot.push_relay_server_url &&
+		window.frappe?.boot?.employee_push &&
 		arePushNotificationsEnabled.data
 	)
 		? __("Push notifications have been disabled on your site")

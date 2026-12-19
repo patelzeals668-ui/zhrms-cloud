@@ -19,7 +19,7 @@ def _get_public_file(file_name: str) -> str:
 	if existing:
 		return existing
 
-	path = Path(frappe.get_app_path("smart_attendance", "public", "images", file_name))
+	path = Path(__file__).resolve().parent / "public" / "images" / file_name
 	file_doc = frappe.get_doc(
 		{
 			"doctype": "File",

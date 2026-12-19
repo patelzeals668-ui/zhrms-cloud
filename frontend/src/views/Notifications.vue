@@ -129,7 +129,7 @@ const __ = inject("$translate")
 const showAll = computed(() => notifications.filters.read !== 0)
 
 const allowPushNotifications = computed(
-	() => window.frappe?.boot.push_relay_server_url && arePushNotificationsEnabled.data
+	() => window.frappe?.boot?.employee_push && arePushNotificationsEnabled.data
 )
 
 const markAllAsRead = createResource({

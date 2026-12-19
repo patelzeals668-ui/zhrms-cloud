@@ -63,18 +63,8 @@ const registerServiceWorker = async () => {
 
 	if ("serviceWorker" in navigator) {
 		let serviceWorkerURL = "/assets/hrms/frontend/sw.js"
-		let config = ""
-
-		if (window.frappe?.boot?.push_relay_server_url) {
-			try {
-				config = await window.frappePushNotification.fetchWebConfig()
-				serviceWorkerURL = `${serviceWorkerURL}?config=${encodeURIComponent(
-					JSON.stringify(config)
-				)}`
-			} catch (err) {
-				console.error("Failed to fetch FCM config", err)
-			}
-		}
+		const config = window.frappe?.boot?.employee_push?.config
+		if (config) serviceWorkerURL += "?config=" + encodeURIComponent(JSON.stringify(config))
 
 		navigator.serviceWorker
 			.register(serviceWorkerURL, {
@@ -82,9 +72,7 @@ const registerServiceWorker = async () => {
 			})
 			.then((registration) => {
 				if (config) {
-					window.frappePushNotification.initialize(registration).then(() => {
-						console.log("Frappe Push Notification initialized")
-					})
+					return window.frappePushNotification.initialize(registration)
 				}
 			})
 			.catch((err) => {

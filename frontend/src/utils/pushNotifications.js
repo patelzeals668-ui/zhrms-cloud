@@ -8,6 +8,8 @@ export const showNotification = (payload) => {
 
 	const notificationTitle = payload?.data?.title
 	const notificationOptions = {
+		tag: payload?.data?.tag,
+		data: { url: payload?.data?.click_action },
 		body: payload?.data?.body || "",
 	}
 	if (payload?.data?.notification_icon) {

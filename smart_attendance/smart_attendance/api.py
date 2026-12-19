@@ -3,7 +3,7 @@ import binascii
 import io
 import math
 import uuid
-from datetime import timezone
+from datetime import datetime, timezone
 
 import frappe
 from frappe import _
@@ -95,27 +95,55 @@ def record_punch(
 		frappe.throw(_("GPS attendance is not enabled. Contact HR."))
 
 	latitude, longitude, accuracy = _validate_gps(latitude, longitude, gps_accuracy_m)
-	max_accuracy = _max_accuracy()
-	if accuracy <= 0 or accuracy > max_accuracy:
-		frappe.throw(_("GPS accuracy must be {0} meters or better.").format(f"{max_accuracy:g}"))
-
 	try:
 		uuid.UUID(client_request_id)
 	except (ValueError, TypeError, AttributeError):
 		frappe.throw(_("A valid unique request ID is required."))
-	if frappe.db.exists("Employee Checkin", {"custom_client_request_id": client_request_id}):
-		frappe.throw(_("This check-in request has already been processed."))
+	# Serialize this employee's state transitions across workers and request retries.
+	frappe.db.get_value("Employee", employee.name, "name", for_update=True)
+	existing = frappe.db.get_value(
+		"Employee Checkin",
+		{"custom_client_request_id": client_request_id},
+		[
+			"name",
+			"employee",
+			"log_type",
+			"time",
+			"latitude",
+			"longitude",
+			"custom_gps_accuracy_m",
+			"custom_punch_photo",
+			"custom_location_map_url",
+		],
+		as_dict=True,
+		for_update=True,
+	)
+	if existing:
+		if existing.employee != employee.name or existing.log_type != log_type:
+			frappe.throw(_("This request ID has already been used."))
+		return {
+			"name": existing.name,
+			"time": existing.time,
+			"latitude": existing.latitude,
+			"longitude": existing.longitude,
+			"gps_accuracy_m": existing.custom_gps_accuracy_m,
+			"photo": existing.custom_punch_photo,
+			"map_url": existing.custom_location_map_url,
+			"face_verification_status": "Disabled",
+			"liveness_status": "Disabled",
+		}
 
 	captured_at = _parse_gps_captured_at(gps_captured_at)
 	server_time = now_datetime()
-	if abs((server_time - captured_at).total_seconds()) > 60:
+	if not -5 <= (server_time - captured_at).total_seconds() <= 60:
 		frappe.throw(_("GPS data must be captured immediately before the check-in."))
 
 	last_log_type = frappe.db.get_value(
 		"Employee Checkin",
 		{"employee": employee.name, "log_type": ["in", ["IN", "OUT"]]},
 		"log_type",
-		order_by="time desc",
+		order_by="time desc, creation desc",
+		for_update=True,
 	)
 	if last_log_type == log_type:
 		frappe.throw(_("The next check-in must be {0}.").format("OUT" if log_type == "IN" else "IN"))
@@ -224,8 +252,10 @@ def _validate_gps(latitude, longitude, accuracy) -> tuple[float, float, float]:
 
 
 def _parse_gps_captured_at(value: str):
+	if not isinstance(value, str) or not value.strip():
+		frappe.throw(_("A valid GPS capture timestamp is required."))
 	try:
-		captured_at = frappe.utils.get_datetime(value)
+		captured_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
 	except (TypeError, ValueError):
 		frappe.throw(_("A valid GPS capture timestamp is required."))
 	if captured_at.tzinfo:

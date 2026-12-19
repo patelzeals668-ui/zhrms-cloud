@@ -288,35 +288,45 @@ function handleLocationError(error) {
 	locationStatus.value = locationError.value
 }
 
+let cancelSampling
 const fetchLocation = () => {
+	cancelSampling?.()
 	locationLoading.value = true
 	locationError.value = ""
-	latitude.value = null
-	longitude.value = null
-	gpsAccuracy.value = null
-	gpsCapturedAt.value = null
+	latitude.value = longitude.value = gpsAccuracy.value = gpsCapturedAt.value = null
 	locationStatus.value = __("Locating...")
 
-	if (!navigator.geolocation) {
-		handleLocationError(new Error(__("Geolocation is not supported by your current browser")))
-		locationLoading.value = false
-		return Promise.resolve(null)
-	}
-
 	return new Promise((resolve) => {
-		navigator.geolocation.getCurrentPosition(
-			(position) => {
-				handleLocationSuccess(position)
-				resolve(position)
-			},
-			(error) => {
-				handleLocationError(error)
-				resolve(null)
-			},
-			{ enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
-		)
-	}).finally(() => {
-		locationLoading.value = false
+		let best = null
+		let lastError
+		let samples = 0
+		let watch
+		const finish = () => {
+			clearTimeout(timer)
+			if (watch !== undefined) navigator.geolocation.clearWatch(watch)
+			cancelSampling = null
+			if (!best) handleLocationError(lastError)
+			locationLoading.value = false
+			resolve(best)
+		}
+		const timer = setTimeout(finish, 20000)
+		cancelSampling = finish
+		if (!navigator.geolocation) return finish()
+		watch = navigator.geolocation.watchPosition((position) => {
+			samples++
+			const { latitude, longitude, accuracy } = position.coords
+			const age = Date.now() - position.timestamp
+			if (age >= -5000 && age <= 15000 && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+				Number.isFinite(longitude) && Math.abs(longitude) <= 180 && Number.isFinite(accuracy) &&
+				accuracy > 0 && (!best || accuracy < best.coords.accuracy)) {
+				best = position
+				handleLocationSuccess(best)
+			}
+			if (best?.coords.accuracy <= punchSettings.data?.max_accuracy_m || samples >= 12) finish()
+		}, (error) => {
+			lastError = error
+			if (error.code === 1) finish()
+		}, { enableHighAccuracy: true, maximumAge: 0, timeout: 18000 })
 	})
 }
 
@@ -349,7 +359,9 @@ const retryCamera = async () => {
 	}
 }
 
+let requestId
 const handleEmployeeCheckin = async () => {
+	requestId = createRequestId()
 	checkinTimestamp.value = dayjs().format("YYYY-MM-DD HH:mm:ss")
 	latitude.value = null
 	longitude.value = null
@@ -402,6 +414,7 @@ const stopCamera = () => {
 }
 
 const closePunchModal = () => {
+	cancelSampling?.()
 	stopCamera()
 }
 
@@ -412,7 +425,10 @@ const createRequestId = () => {
 	return Array.from(values, (value) => value.toString(16).padStart(2, "0")).join("")
 }
 
-const submitLog = (logType) => {
+const submitLog = async (logType) => {
+	if (punch.loading || locationLoading.value) return
+	if (Date.now() - Date.parse(gpsCapturedAt.value) > 45000) await fetchLocation()
+	if (!canSubmitPunch.value) return
 	const actionLabel = logType === "IN" ? __("Check-in") : __("Check-out")
 	submitError.value = ""
 
@@ -423,7 +439,7 @@ const submitLog = (logType) => {
 			longitude: longitude.value,
 			gps_accuracy_m: gpsAccuracy.value,
 			gps_captured_at: gpsCapturedAt.value,
-			client_request_id: createRequestId(),
+			client_request_id: requestId,
 			photo_data: photoData.value,
 		},
 		{
@@ -475,6 +491,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+	cancelSampling?.()
 	stopCamera()
 	socket.emit("doctype_unsubscribe", DOCTYPE)
 	socket.off("list_update")

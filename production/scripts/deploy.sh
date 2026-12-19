@@ -68,6 +68,9 @@ else
 	compose pull backend
 fi
 
+# Check access as the actual image user before touching the running site.
+compose run --rm -T --no-deps --entrypoint sh queue-short -ec \'test -s "$GOOGLE_APPLICATION_CREDENTIALS" && test -r "$GOOGLE_APPLICATION_CREDENTIALS"\'
+
 compose up -d db redis-cache redis-queue
 wait_for_healthy db 240
 wait_for_healthy redis-cache 60
@@ -106,7 +109,10 @@ rollback_on_error() {
 		printf 'Deployment failed; restoring snapshot %s and image %s.\n' "$PRE_DEPLOY_SNAPSHOT" "$PREVIOUS_TAG" >&2
 		export CUSTOM_TAG="$PREVIOUS_TAG"
 		if compose pull backend \
-			&& compose up -d db redis-cache redis-queue configurator backend \
+			&& # Check access as the actual image user before touching the running site.
+compose run --rm -T --no-deps --entrypoint sh queue-short -ec \'test -s "$GOOGLE_APPLICATION_CREDENTIALS" && test -r "$GOOGLE_APPLICATION_CREDENTIALS"\'
+
+compose up -d db redis-cache redis-queue configurator backend \
 			&& "$SCRIPT_DIR/restore.sh" --snapshot "$PRE_DEPLOY_SNAPSHOT" --rollback; then
 			printf 'Database, files and image were rolled back to the pre-deployment state.\n' >&2
 		else

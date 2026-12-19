@@ -50,3 +50,6 @@ production/backup.log
 # OS generated files
 ehthumbs.db
 Desktop.ini
+
+**/firebase-service-account*.json
+**/*firebase-adminsdk*.json

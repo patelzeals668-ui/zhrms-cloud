@@ -6,7 +6,6 @@ from frappe.model.document import Document
 import hrms
 from hrms.controllers.attendance_reminder_rules import (
 	get_attendance_notification_route,
-	get_push_submission_status,
 )
 
 
@@ -39,33 +38,9 @@ class PWANotification(Document):
 		self.send_push_notification()
 
 	def send_push_notification(self):
-		try:
-			from frappe.push_notification import PushNotification
+		from hrms.api.employee_push import queue_notification
 
-			push_notification = PushNotification("hrms")
-			if not push_notification.is_enabled():
-				self.set_push_submission_status("Unavailable")
-				return
-
-			relay_accepted = push_notification.send_notification_to_user(
-				self.to_user,
-				self.notification_title or self.reference_document_type,
-				self.message,
-				link=self.get_notification_link(),
-				icon=f"{frappe.utils.get_url()}/assets/hrms/manifest/favicon-196.png",
-			)
-			status = get_push_submission_status(relay_accepted)
-			error = None if relay_accepted else "Push notification relay did not accept the request."
-			self.set_push_submission_status(status, error)
-			if not relay_accepted:
-				self.log_error(f"Push notification relay rejected notification: {self.name}")
-		except ImportError:
-			self.set_push_submission_status("Unavailable")
-		except frappe.DoesNotExistError:
-			self.set_push_submission_status("Unavailable")
-		except Exception as error:
-			self.set_push_submission_status("Failed", str(error))
-			self.log_error(f"Error sending push notification: {self.name}")
+		queue_notification(self, self.flags.get("test_device"))
 
 	def set_push_submission_status(self, status: str, error: str | None = None) -> None:
 		frappe.db.set_value(
