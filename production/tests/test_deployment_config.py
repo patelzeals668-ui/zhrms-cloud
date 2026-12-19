@@ -74,9 +74,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		)
 
 	def test_integration_diagnostics_run_before_stack_cleanup(self):
-		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(
-			encoding="utf-8"
-		)
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
 		self.assertIn("      - name: Capture integration diagnostics", workflow)
 		self.assertIn("      - name: Stop isolated integration stack", workflow)
 		diagnostics_start = workflow.index("      - name: Capture integration diagnostics")
@@ -110,14 +108,11 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertEqual(syntax.returncode, 0, syntax.stderr)
 
 		self.assertIn(
-			'test -s "$GOOGLE_APPLICATION_CREDENTIALS" && '
-			'test -r "$GOOGLE_APPLICATION_CREDENTIALS"',
+			'test -s "$GOOGLE_APPLICATION_CREDENTIALS" && ' 'test -r "$GOOGLE_APPLICATION_CREDENTIALS"',
 			script,
 		)
 		self.assertNotIn("\\'test -s", script)
-		rollback = script.split("rollback_on_error() {", 1)[1].split(
-			"\n}\ntrap rollback_on_error ERR", 1
-		)[0]
+		rollback = script.split("rollback_on_error() {", 1)[1].split("\n}\ntrap rollback_on_error ERR", 1)[0]
 		for expected in (
 			"compose pull backend",
 			"verify_firebase_credentials",
@@ -128,9 +123,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertNotIn("down -v", rollback)
 
 	def test_integration_workflow_checks_firebase_import_and_worker_secrets(self):
-		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(
-			encoding="utf-8"
-		)
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
 		startup_start = workflow.index("      - name: Start database and Frappe site")
 		publish_start = workflow.index("      - name: Publish reviewed main-branch image")
 		startup = workflow[startup_start:publish_start]
@@ -138,7 +131,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertIn("./env/bin/python -c", startup)
 		self.assertIn("import firebase_admin", startup)
 		self.assertIn('test -r "$GOOGLE_APPLICATION_CREDENTIALS"', startup)
-		self.assertIn('for worker in queue-short queue-long', startup)
+		self.assertIn("for worker in queue-short queue-long", startup)
 
 	def test_runtime_image_installs_procps_for_flow_process_checks(self):
 		containerfile = (PRODUCTION / "Containerfile").read_text(encoding="utf-8")
@@ -148,9 +141,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		)
 
 	def test_fix_branch_runs_integration_without_publishing(self):
-		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(
-			encoding="utf-8"
-		)
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
 		self.assertIn("push:\n    branches: [main, 'fix/**']", workflow)
 		self.assertEqual(
 			workflow.count("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),

@@ -136,7 +136,6 @@ def are_push_notifications_enabled() -> bool:
 	return bool(web_config())
 
 
-
 # Attendance
 @frappe.whitelist()
 def get_attendance_calendar_events(from_date: str, to_date: str) -> dict[str, str]:
