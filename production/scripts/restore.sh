@@ -58,18 +58,18 @@ compose run --rm -T --no-deps backup restore "$SNAPSHOT_ID" --target /data/resto
 
 if (( ! ROLLBACK )); then
 	compose run --rm -T --no-deps --entrypoint bash backend -ec \
-		'bench --site "$SITE_NAME" set-maintenance-mode on'
+		'bench --site "$1" set-maintenance-mode on' _ "$SITE_NAME"
 fi
 compose stop frontend websocket scheduler queue-short queue-long
 compose stop backend
 
 export DB_ROOT_PASSWORD
 DB_ROOT_PASSWORD="$(read_env_value DB_ROOT_PASSWORD)"
-compose run --rm -T --no-deps -e DB_ROOT_PASSWORD backend bash -ec '
+compose run --rm -T --no-deps -e DB_ROOT_PASSWORD -e SITE_NAME="$SITE_NAME" backend bash -ec '
 	set -euo pipefail
 	backup_dir="/restore/data/sites/$SITE_NAME/private/backups"
 	db_file="$(find "$backup_dir" -maxdepth 1 -type f \( -name "*-database.sql" -o -name "*-database.sql.gz" \) | sort | tail -n 1)"
-	public_files="$(find "$backup_dir" -maxdepth 1 -type f -name "*-files.tar" | sort | tail -n 1)"
+	public_files="$(find "$backup_dir" -maxdepth 1 -type f -name "*-files.tar" ! -name "*-private-files.tar" ! -name "*-private-files.tar" ! -name "*-private-files.tar" ! -name "*-private-files.tar" | sort | tail -n 1)"
 	private_files="$(find "$backup_dir" -maxdepth 1 -type f -name "*-private-files.tar" | sort | tail -n 1)"
 	test -n "$db_file"
 	test -n "$public_files"
