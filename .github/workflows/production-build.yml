@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'fix/**']
+    branches: [main, 'fix/**', 'feat/**']
   workflow_dispatch:
 
 permissions:
@@ -22,12 +22,12 @@ jobs:
     env:
       CUSTOM_IMAGE: ghcr.io/${{ github.repository }}
       CUSTOM_TAG: ${{ github.sha }}
-      SITE_NAME: test.localhost
-      DOMAIN: test.localhost
-      ACME_EMAIL: ci@example.invalid
+      SITE_NAME: tenant-a.example.test
+      SECOND_SITE_NAME: tenant-b.example.test
+      ACME_EMAIL: ci@example.test
       DB_ROOT_PASSWORD: ci-database-password-not-for-production
       ADMIN_PASSWORD: ci-admin-password-not-for-production
-      RESTIC_REPOSITORY: /tmp/zhrms-ci-restic
+      RESTIC_REPOSITORY: /data/restic
       RESTIC_PASSWORD: ci-restic-password-not-for-production
       AWS_ACCESS_KEY_ID: ""
       AWS_SECRET_ACCESS_KEY: ""
@@ -46,10 +46,15 @@ jobs:
 
       - name: Validate deployment configuration
         run: |
-          python -m unittest production.tests.test_deployment_config -v
+          python -m unittest discover -s production/tests -v
+          for script in production/scripts/*.sh; do bash -n "$script"; done
           python -m compileall -q hrms smart_attendance
           docker compose --env-file production/.env.example --profile "*" \
             -f production/compose.yml config --quiet
+          docker run --rm --network none -e "ACME_EMAIL=$ACME_EMAIL" \
+            -v "$PWD/production/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10.2-alpine caddy validate \
+            --config /etc/caddy/Caddyfile --adapter caddyfile
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -77,7 +82,6 @@ jobs:
           CUSTOM_IMAGE=$CUSTOM_IMAGE
           CUSTOM_TAG=$CUSTOM_TAG
           SITE_NAME=$SITE_NAME
-          DOMAIN=$DOMAIN
           ACME_EMAIL=$ACME_EMAIL
           DB_ROOT_PASSWORD=$DB_ROOT_PASSWORD
           ADMIN_PASSWORD=$ADMIN_PASSWORD
@@ -87,6 +91,9 @@ jobs:
           AWS_SECRET_ACCESS_KEY=
           AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION
           EOF
+          mkdir -p production/tenant-registry
+          printf '%s\n%s\n' "$SITE_NAME" "$SECOND_SITE_NAME" \
+            > production/tenant-registry/tenant-domains.txt
           echo "COMPOSE_PROJECT_NAME=zhrms-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
 
       - name: Start database and Frappe site
@@ -97,6 +104,12 @@ jobs:
           "${compose[@]}" up -d db redis-cache redis-queue
           "${compose[@]}" run --rm -T --no-deps configurator
           "${compose[@]}" run --rm -T --no-deps create-site
+          "${compose[@]}" run --rm -T --no-deps \
+            -e SITE_NAME="$SECOND_SITE_NAME" create-site
+          for site in "$SITE_NAME" "$SECOND_SITE_NAME"; do
+            "${compose[@]}" run --rm -T --no-deps backend \
+              bench --site "$site" set-config ci_tenant_marker "$site"
+          done
           "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
           for worker in queue-short queue-long; do
             "${compose[@]}" exec -T "$worker" sh -ec \
@@ -106,6 +119,11 @@ jobs:
             'import firebase_admin'
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" set-config -p allow_tests true
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" list-apps
+          "${compose[@]}" exec -T backend bench --site "$SECOND_SITE_NAME" list-apps
+          test "$("${compose[@]}" exec -T backend \
+            bench --site "$SITE_NAME" get-config ci_tenant_marker)" = "$SITE_NAME"
+          test "$("${compose[@]}" exec -T backend \
+            bench --site "$SECOND_SITE_NAME" get-config ci_tenant_marker)" = "$SECOND_SITE_NAME"
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
             --app hrms --module hrms.controllers.tests.test_attendance_reminders
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
@@ -120,6 +138,22 @@ jobs:
           "${compose[@]}" exec -T frontend curl --fail --silent \
             -H "Host: $SITE_NAME" \
             'http://127.0.0.1:8080/socket.io/?EIO=4&transport=polling'
+          export ENV_FILE="$RUNNER_TEMP/zhrms-ci.env"
+          export COMPOSE_PROJECT_NAME
+          mkdir -p production/backup-manifests
+          manifest="$PWD/production/backup-manifests/ci-${GITHUB_RUN_ID}.tsv"
+          backup_ids="$(production/scripts/backup-all-sites.sh ci --manifest "$manifest")"
+          test "$(printf '%s\n' "$backup_ids" | wc -l)" -eq 2
+          if ! printf '%s\n' "$backup_ids" | awk 'NF != 1 || length($0) != 64 || $0 !~ /^[0-9a-f]+$/ { exit 1 }'; then
+            echo "Backup command emitted non-snapshot stdout." >&2
+            exit 1
+          fi
+          production/scripts/migrate-all-sites.sh
+          "${compose[@]}" stop frontend websocket scheduler queue-short queue-long backend
+          production/scripts/restore-manifest.sh "$manifest"
+          "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
+          "${compose[@]}" exec -T backend bench --site "$SITE_NAME" migrate
+          "${compose[@]}" exec -T backend bench --site "$SECOND_SITE_NAME" migrate
         shell: bash
 
       - name: Publish reviewed main-branch image

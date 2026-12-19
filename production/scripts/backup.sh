@@ -2,6 +2,7 @@
 
 set -Eeuo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+acquire_deploy_lock
 
 exec 3>&1
 exec 1>&2
@@ -17,11 +18,7 @@ if [[ "$(read_env_value RESTIC_REPOSITORY)" == s3:* ]]; then
 	done
 fi
 
-SITE_NAME="${SITE_NAME:-$(read_env_value SITE_NAME)}"
-if [[ -z "$SITE_NAME" ]]; then
-	printf 'SITE_NAME is not configured in %s\n' "$ENV_FILE" >&2
-	exit 1
-fi
+init_site_name
 
 compose run --rm -T --no-deps backend bench --site "$SITE_NAME" backup --with-files
 

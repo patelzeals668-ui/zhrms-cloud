@@ -50,6 +50,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 				"queue-long",
 				"scheduler",
 				"proxy",
+				"tenant-registry",
 			}.issubset(self.compose["services"])
 		)
 
@@ -57,6 +58,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		environment = self.compose["services"]["configurator"]["environment"]
 		self.assertEqual(environment["BACKEND"], "backend:8000")
 		self.assertNotIn("PUSH_RELAY_SERVER_URL", environment)
+		self.assertNotIn("host_name", self.compose["services"]["configurator"]["command"][0])
 		workers = {name for name, service in self.compose["services"].items() if service.get("secrets")}
 		self.assertEqual(workers, {"queue-short", "queue-long"})
 
@@ -95,7 +97,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		):
 			self.assertIn(service, diagnostics)
 
-	def test_deploy_script_checks_firebase_and_has_valid_rollback(self):
+	def test_deploy_script_checks_firebase_and_recovers_from_verified_manifest(self):
 		script_path = PRODUCTION / "scripts" / "deploy.sh"
 		script = script_path.read_text(encoding="utf-8")
 		syntax = subprocess.run(
@@ -112,15 +114,21 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 			script,
 		)
 		self.assertNotIn("\\'test -s", script)
-		rollback = script.split("rollback_on_error() {", 1)[1].split("\n}\ntrap rollback_on_error ERR", 1)[0]
+		rollback = script.split("deployment_failed() {", 1)[1].split("\n}\n", 1)[0]
 		for expected in (
+			"compose stop proxy frontend websocket scheduler queue-short queue-long backend",
 			"compose pull backend",
-			"verify_firebase_credentials",
-			"compose up -d db redis-cache redis-queue configurator backend",
-			'restore.sh" --snapshot "$PRE_DEPLOY_SNAPSHOT" --rollback',
+			'"$SCRIPT_DIR/restore-manifest.sh" "$PRE_DEPLOY_MANIFEST"',
+			"compose up -d",
+			'"$SCRIPT_DIR/healthcheck.sh"',
 		):
 			self.assertIn(expected, rollback)
-		self.assertNotIn("down -v", rollback)
+		self.assertIn("MIGRATION_STARTED", rollback)
+		self.assertIn("PREVIOUS_TAG", rollback)
+		self.assertIn("verified tenant backup manifest is missing", rollback)
+		self.assertNotIn("down -v", script)
+		self.assertLess(script.index('"$SCRIPT_DIR/backup-all-sites.sh"'), script.index('"$SCRIPT_DIR/migrate-all-sites.sh"'))
+		self.assertLess(script.index('"$SCRIPT_DIR/restore-manifest.sh" --verify-only'), script.index('"$SCRIPT_DIR/migrate-all-sites.sh"'))
 
 	def test_integration_workflow_checks_firebase_import_and_worker_secrets(self):
 		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
@@ -140,22 +148,61 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 			r"(?s)apt-get install.*?procps",
 		)
 
-	def test_fix_branch_runs_integration_without_publishing(self):
+	def test_feature_branch_runs_integration_without_publishing_or_deploying(self):
 		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
-		self.assertIn("push:\n    branches: [main, 'fix/**']", workflow)
+		self.assertIn("branches: [main, 'fix/**', 'feat/**']", workflow)
 		self.assertEqual(
 			workflow.count("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
 			2,
 		)
+		deploy_workflow = (ROOT / ".github" / "workflows" / "production-deploy.yml").read_text(encoding="utf-8")
+		self.assertIn("branches: [main]", deploy_workflow)
 
-	def test_custom_image_and_site_are_immutable_domain_specific(self):
+	def test_custom_image_is_immutable_and_frappe_host_routing_is_dynamic(self):
 		services = self.compose["services"]
 		self.assertEqual(services["backend"]["image"], services["frontend"]["image"])
 		self.assertEqual(
 			services["frontend"]["environment"]["FRAPPE_SITE_NAME_HEADER"],
-			"hrms.zautomation.tech",
+			"$$host",
 		)
 		self.assertNotEqual(services["backend"]["image"].rsplit(":", 1)[-1], "latest")
+		caddyfile = (PRODUCTION / "Caddyfile").read_text(encoding="utf-8")
+		self.assertIn(":443 {", caddyfile)
+		self.assertIn("on_demand_tls", caddyfile)
+		self.assertIn("forward_auth tenant-registry:8080", caddyfile)
+		self.assertNotIn("{$DOMAIN}", caddyfile)
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
+		self.assertIn("caddy:2.10.2-alpine caddy validate", workflow)
+
+	def test_tenant_registry_and_backup_restore_are_exact_and_locked(self):
+		registry = (PRODUCTION / "tenant_registry.py").read_text(encoding="utf-8")
+		self.assertIn('parsed.path != "/authorize"', registry)
+		self.assertIn("domain in registered_domains()", registry)
+		self.assertIn("self.send_error(403)", registry)
+
+		backup = (PRODUCTION / "scripts" / "backup-all-sites.sh").read_text(encoding="utf-8")
+		restore = (PRODUCTION / "scripts" / "restore-manifest.sh").read_text(encoding="utf-8")
+		deploy = (PRODUCTION / "scripts" / "deploy.sh").read_text(encoding="utf-8")
+		migrate = (PRODUCTION / "scripts" / "migrate-all-sites.sh").read_text(encoding="utf-8")
+		self.assertIn("acquire_deploy_lock", backup)
+		self.assertIn("acquire_deploy_lock", deploy)
+		self.assertIn("acquire_deploy_lock", migrate)
+		self.assertIn('"$SCRIPT_DIR/list-sites.sh"', migrate)
+		self.assertIn("printf '%s\\n' \"$snapshot\"", backup)
+		self.assertNotIn("printf '%s\\n' \"$MANIFEST\"", backup)
+		self.assertIn("seen_sites != expected", restore)
+		self.assertIn('expected_path not in entry.get("paths", [])', restore)
+		self.assertIn('bench --site "$SITE_NAME" restore', restore)
+		self.assertNotIn("compose up -d", restore)
+
+	def test_multitenant_workflow_exercises_isolation_backups_migrations_and_restore(self):
+		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
+		self.assertIn("SECOND_SITE_NAME", workflow)
+		self.assertIn("ci_tenant_marker", workflow)
+		self.assertIn("backup-all-sites.sh ci --manifest", workflow)
+		self.assertIn("migrate-all-sites.sh", workflow)
+		self.assertIn("restore-manifest.sh", workflow)
+		self.assertIn("SITE_NAME=tenant.example.com production/scripts/backup.sh manual", (ROOT / "DEPLOYMENT.md").read_text(encoding="utf-8"))
 
 	def test_required_pinned_dependencies_are_declared(self):
 		apps = json.loads((PRODUCTION / "apps.json").read_text(encoding="utf-8"))

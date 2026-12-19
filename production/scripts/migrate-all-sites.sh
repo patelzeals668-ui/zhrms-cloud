@@ -1,26 +1,18 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
 
+set -Eeuo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+acquire_deploy_lock
 
-compose run --rm -T --no-deps \
-  --entrypoint bash backend -ec '
-set -Eeuo pipefail
-shopt -s nullglob
+sites="$("$SCRIPT_DIR/list-sites.sh")"
+[[ -n "$sites" ]] || {
+	printf 'No registered tenants found to migrate\n' >&2
+	exit 1
+}
 
-configs=(sites/*/site_config.json)
-
-if ((${#configs[@]} == 0)); then
-    echo "No registered sites found" >&2
-    exit 1
-fi
-
-for config in "${configs[@]}"; do
-    site="${config#sites/}"
-    site="${site%/site_config.json}"
-
-    echo "===== Migrating $site ====="
-    bench --site "$site" migrate
-    echo "===== Migration successful: $site ====="
-done
-'
+while IFS= read -r site; do
+	[[ -n "$site" ]] || continue
+	printf '===== Migrating %s =====\n' "$site" >&2
+	compose run --rm -T --no-deps backend bench --site "$site" migrate
+	printf '===== Migration successful: %s =====\n' "$site" >&2
+done <<< "$sites"

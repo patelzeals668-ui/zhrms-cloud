@@ -3,27 +3,19 @@ set -Eeuo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-TENANT="${1:?Usage: provision-tenant.sh company-slug}"
-
-if [[ ! "$TENANT" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
-    echo "Invalid tenant name" >&2
-    exit 1
-fi
-
-case "$TENANT" in
+SITE="${1:?Usage: provision-tenant.sh tenant.example.com}"
+validate_tenant_domain "$SITE" || {
+    printf 'Tenant must be an exact DNS hostname: %s\n' "$SITE" >&2
+    exit 2
+}
+case "${SITE%%.*}" in
     admin|www|api|mail)
-        echo "Reserved tenant name" >&2
+        echo "Reserved tenant hostname" >&2
         exit 1
         ;;
 esac
 
-SITE="$TENANT.hrms.zautomation.tech"
-
-exec 9>"${DEPLOY_LOCK_FILE:-$PRODUCTION_DIR/.deploy.lock}"
-flock -n 9 || {
-    echo "Another deployment or provisioning is running"
-    exit 1
-}
+acquire_deploy_lock
 
 read -rsp "New tenant administrator password: " TENANT_ADMIN_PASSWORD
 echo
@@ -35,6 +27,8 @@ fi
 
 export TENANT_ADMIN_PASSWORD
 trap 'unset TENANT_ADMIN_PASSWORD' EXIT
+SITE_NAME="$SITE"
+export SITE_NAME
 
 compose run --rm --no-deps \
     -e TENANT_ADMIN_PASSWORD -e SITE_NAME="$SITE" \
@@ -65,3 +59,5 @@ bench --site "$SITE_NAME" list-apps
 
 echo "Tenant provisioned: $SITE_NAME"
 '
+
+register_tenant_domain "$SITE"
