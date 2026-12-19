@@ -1,13 +1,12 @@
 import importlib.util
-from http.server import ThreadingHTTPServer
-from pathlib import Path
 import os
 import tempfile
 import threading
 import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
-
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT / "production" / "tenant_registry.py"

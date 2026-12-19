@@ -1,13 +1,12 @@
-import hashlib
 import fcntl
+import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TENANTS = ("tenant-a.example.test", "tenant-b.example.test")
@@ -93,25 +92,36 @@ class DeploymentRecoveryIntegrationTests(unittest.TestCase):
 			)
 
 			self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-			self.assertIn("all tenants were restored", result.stderr, result.stderr + "\n" + log_path.read_text(encoding="utf-8"))
+			self.assertIn(
+				"all tenants were restored",
+				result.stderr,
+				result.stderr + "\n" + log_path.read_text(encoding="utf-8"),
+			)
 			operations = log_path.read_text(encoding="utf-8").splitlines()
 			self.assertTrue(any(line.startswith("BENCH_RESTORE ") for line in operations), operations)
 			restored = [operations.index(f"BENCH_RESTORE {tenant}") for tenant in TENANTS]
 			app_restart = max(index for index, line in enumerate(operations) if line == "UP")
 			self.assertTrue(all(index < app_restart for index in restored), operations)
-			manifest_rows = next((production / "backup-manifests").glob("*.tsv")).read_text(encoding="utf-8").splitlines()
+			manifest_rows = (
+				next((production / "backup-manifests").glob("*.tsv")).read_text(encoding="utf-8").splitlines()
+			)
 			self.assertEqual(
 				{line.split("\t")[0] for line in manifest_rows},
 				set(TENANTS),
 			)
 			self.assertEqual(
-				{entry["paths"][0].split("/")[3] for entry in json.loads(state_path.read_text(encoding="utf-8"))},
+				{
+					entry["paths"][0].split("/")[3]
+					for entry in json.loads(state_path.read_text(encoding="utf-8"))
+				},
 				set(TENANTS),
 			)
-			self.assertEqual((production / ".deployment-image-tag").read_text(encoding="ascii").strip(), PREVIOUS_TAG)
+			self.assertEqual(
+				(production / ".deployment-image-tag").read_text(encoding="ascii").strip(), PREVIOUS_TAG
+			)
 
 
-FAKE_DOCKER = r'''#!/usr/bin/env python3
+FAKE_DOCKER = r"""#!/usr/bin/env python3
 import hashlib
 import json
 import os
@@ -235,15 +245,15 @@ if service == "backend" and "/restore/data/sites" in joined:
 if service == "backend" and "python3" in command_args:
     raise SystemExit(0)
 raise SystemExit(0)
-'''
+"""
 
 
-FAKE_CURL = r'''#!/usr/bin/env python3
+FAKE_CURL = r"""#!/usr/bin/env python3
 import sys
 
 if any("/api/method/ping" in argument for argument in sys.argv):
     print("pong")
-'''
+"""
 
 
 if __name__ == "__main__":

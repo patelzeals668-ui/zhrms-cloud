@@ -127,8 +127,14 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertIn("PREVIOUS_TAG", rollback)
 		self.assertIn("verified tenant backup manifest is missing", rollback)
 		self.assertNotIn("down -v", script)
-		self.assertLess(script.index('"$SCRIPT_DIR/backup-all-sites.sh"'), script.index('"$SCRIPT_DIR/migrate-all-sites.sh"'))
-		self.assertLess(script.index('"$SCRIPT_DIR/restore-manifest.sh" --verify-only'), script.index('"$SCRIPT_DIR/migrate-all-sites.sh"'))
+		self.assertLess(
+			script.index('"$SCRIPT_DIR/backup-all-sites.sh"'),
+			script.index('"$SCRIPT_DIR/migrate-all-sites.sh"'),
+		)
+		self.assertLess(
+			script.index('"$SCRIPT_DIR/restore-manifest.sh" --verify-only'),
+			script.index('"$SCRIPT_DIR/migrate-all-sites.sh"'),
+		)
 
 	def test_integration_workflow_checks_firebase_import_and_worker_secrets(self):
 		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
@@ -155,7 +161,9 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 			workflow.count("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
 			2,
 		)
-		deploy_workflow = (ROOT / ".github" / "workflows" / "production-deploy.yml").read_text(encoding="utf-8")
+		deploy_workflow = (ROOT / ".github" / "workflows" / "production-deploy.yml").read_text(
+			encoding="utf-8"
+		)
 		self.assertIn("branches: [main]", deploy_workflow)
 
 	def test_custom_image_is_immutable_and_frappe_host_routing_is_dynamic(self):
@@ -202,7 +210,10 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertIn("backup-all-sites.sh ci --manifest", workflow)
 		self.assertIn("migrate-all-sites.sh", workflow)
 		self.assertIn("restore-manifest.sh", workflow)
-		self.assertIn("SITE_NAME=tenant.example.com production/scripts/backup.sh manual", (ROOT / "DEPLOYMENT.md").read_text(encoding="utf-8"))
+		self.assertIn(
+			"SITE_NAME=tenant.example.com production/scripts/backup.sh manual",
+			(ROOT / "DEPLOYMENT.md").read_text(encoding="utf-8"),
+		)
 
 	def test_required_pinned_dependencies_are_declared(self):
 		apps = json.loads((PRODUCTION / "apps.json").read_text(encoding="utf-8"))

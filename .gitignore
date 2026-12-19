@@ -46,6 +46,8 @@ production/.deployment-image-tag
 production/.deploy.lock
 production/backup-stage/
 production/backup.log
+production/tenant-registry/tenant-domains.txt
+production/tenant-registry/tenant-domains.txt.lock
 
 # OS generated files
 ehthumbs.db
