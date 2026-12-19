@@ -73,7 +73,6 @@ services:
         bench set-config -gp socketio_port 9000
         bench set-config -g webserver_host backend
         bench set-config -gp webserver_port 8000
-        bench set-config -g host_name "https://$$SITE_NAME"
         bench set-config -gp cookie_secure true
     environment:
       BACKEND: backend:8000
@@ -130,6 +129,12 @@ services:
         FRAPPE_DOCKER_REF: ${FRAPPE_DOCKER_REF:-632dc485163f444c053b75e0195b99503ad84b8b}
     environment:
       SITE_NAME: ${SITE_NAME:?Set SITE_NAME}
+      SAAS_CONTROL_SITE: ${SAAS_CONTROL_SITE:?Set SAAS_CONTROL_SITE}
+      SAAS_TENANT_DOMAIN: ${SAAS_TENANT_DOMAIN:?Set SAAS_TENANT_DOMAIN}
+      SAAS_PUBLIC_URL: ${SAAS_PUBLIC_URL:?Set SAAS_PUBLIC_URL}
+      SAAS_DEFAULT_TRIAL_DAYS: ${SAAS_DEFAULT_TRIAL_DAYS:-15}
+      SAAS_CONTACT_EMAIL: ${SAAS_CONTACT_EMAIL:-}
+      SAAS_SUPER_ADMIN_EMAILS: ${SAAS_SUPER_ADMIN_EMAILS:-}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
       GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
@@ -159,7 +164,7 @@ services:
       SOCKETIO: websocket:9000
       NGINX_LISTEN_PORT: "8080"
       TRUST_UPSTREAM_FORWARDED_PROTO: "on"
-      FRAPPE_SITE_NAME_HEADER: ${SITE_NAME:?Set SITE_NAME}
+      FRAPPE_SITE_NAME_HEADER: "$$host"
       UPSTREAM_REAL_IP_ADDRESS: 172.16.0.0/12
       UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
       UPSTREAM_REAL_IP_RECURSIVE: "off"
@@ -196,16 +201,56 @@ services:
       - firebase_service_account
     command: ["bench", "worker", "--queue", "long,default,short"]
 
+  provisioner:
+    <<: *app-defaults
+    environment:
+      SAAS_CONTROL_SITE: ${SAAS_CONTROL_SITE:?Set SAAS_CONTROL_SITE}
+      SAAS_FIREBASE_WEB_CONFIGS_JSON: ${SAAS_FIREBASE_WEB_CONFIGS_JSON:-}
+      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD}
+      DB_HOST: db
+      TENANT_REGISTRY_FILE: /etc/zhrms/tenant-domains.txt
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+      - ./tenant-registry:/etc/zhrms:rw
+    command: ["bench", "worker", "--queue", "saas-provisioning"]
+
+  saas-portal:
+    image: ${SAAS_PORTAL_IMAGE:?Set SAAS_PORTAL_IMAGE}:${CUSTOM_TAG:?Set an immutable CUSTOM_TAG}
+    build:
+      context: ../saas-portal
+      dockerfile: Containerfile
+    restart: unless-stopped
+    environment:
+      FRAPPE_CONTROL_URL: http://backend:8000
+      SAAS_CONTROL_SITE: ${SAAS_CONTROL_SITE:?Set SAAS_CONTROL_SITE}
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
   scheduler:
     <<: *app-defaults
+    environment:
+      SAAS_CONTROL_SITE: ${SAAS_CONTROL_SITE:?Set SAAS_CONTROL_SITE}
     command: ["bench", "schedule"]
 
   proxy:
     image: caddy:2.10.2-alpine
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:?Set DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+      LANDING_DOMAIN: ${LANDING_DOMAIN:?Set LANDING_DOMAIN}
     ports:
       - "80:80"
       - "443:443"
@@ -219,6 +264,20 @@ services:
         condition: service_started
       websocket:
         condition: service_started
+      tenant-registry:
+        condition: service_started
+      saas-portal:
+        condition: service_healthy
+
+  tenant-registry:
+    image: python:3.13-alpine
+    restart: unless-stopped
+    command: ["python3", "/app/tenant_registry.py"]
+    environment:
+      LANDING_DOMAIN: ${LANDING_DOMAIN:?Set LANDING_DOMAIN}
+    volumes:
+      - ./tenant-registry:/etc/zhrms:ro
+      - ./tenant_registry.py:/app/tenant_registry.py:ro
 
   backup:
     image: restic/restic:0.17.3
@@ -233,6 +292,7 @@ services:
     volumes:
       - sites:/data/sites:ro
       - restore-stage:/data/restore
+      - restic-data:/data/restic
 
   restore-stage-cleaner:
     image: alpine:3.21
@@ -255,3 +315,4 @@ volumes:
   caddy-data:
   caddy-config:
   restore-stage:
+  restic-data:

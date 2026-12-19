@@ -8,6 +8,9 @@ hrms/public/app_builds
 hrms/public/node_modules
 hrms/docs/current
 node_modules/
+.next/
+saas-portal/.next/
+saas-portal/node_modules/
 dist/
 __pycache__/
 
@@ -44,8 +47,11 @@ production/.env.*
 !production/.env.example
 production/.deployment-image-tag
 production/.deploy.lock
+production/tenant-registry/.deploy.lock
 production/backup-stage/
 production/backup.log
+production/tenant-registry/tenant-domains.txt
+production/tenant-registry/tenant-domains.txt.lock
 
 # OS generated files
 ehthumbs.db
@@ -53,3 +59,5 @@ Desktop.ini
 
 **/firebase-service-account*.json
 **/*firebase-adminsdk*.json
+
+/production/backup-manifests/

@@ -2,6 +2,10 @@
 
 set -Eeuo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+acquire_deploy_lock
+
+exec 3>&1
+exec 1>&2
 
 BACKUP_TAG="${1:-scheduled}"
 
@@ -14,11 +18,7 @@ if [[ "$(read_env_value RESTIC_REPOSITORY)" == s3:* ]]; then
 	done
 fi
 
-SITE_NAME="${SITE_NAME:-$(read_env_value SITE_NAME)}"
-if [[ -z "$SITE_NAME" ]]; then
-	printf 'SITE_NAME is not configured in %s\n' "$ENV_FILE" >&2
-	exit 1
-fi
+init_site_name
 
 compose run --rm -T --no-deps backend bench --site "$SITE_NAME" backup --with-files
 
@@ -57,6 +57,8 @@ PY
 )"
 
 compose run --rm -T --no-deps backup forget \
+        --host zhrms-production \
+        --path "/data/sites/$SITE_NAME/private/backups" \
 	--keep-daily "${BACKUP_KEEP_DAILY:-7}" \
 	--keep-weekly "${BACKUP_KEEP_WEEKLY:-4}" \
 	--keep-monthly "${BACKUP_KEEP_MONTHLY:-12}" \
@@ -95,4 +97,4 @@ for files in ordered[2:]:
 print(f"Removed {removed} older local backup files after encrypted upload.")
 PY
 
-printf '%s\n' "$snapshot_id"
+printf '%s\n' "$snapshot_id" >&3

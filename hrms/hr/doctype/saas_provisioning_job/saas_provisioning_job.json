@@ -1,0 +1,37 @@
+{
+ "doctype": "DocType",
+ "name": "SaaS Provisioning Job",
+ "module": "HR",
+ "autoname": "field:idempotency_key",
+ "engine": "InnoDB",
+ "field_order": [
+  "idempotency_key",
+  "tenant",
+  "status",
+  "attempts",
+  "last_error",
+  "started_at",
+  "finished_at"
+ ],
+ "fields": [
+  {"fieldname": "idempotency_key", "fieldtype": "Data", "label": "Idempotency Key", "reqd": 1, "unique": 1},
+  {"fieldname": "tenant", "fieldtype": "Link", "label": "Tenant", "options": "SaaS Tenant", "reqd": 1},
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Queued\nRunning\nSucceeded\nFailed",
+   "default": "Queued",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {"fieldname": "attempts", "fieldtype": "Int", "label": "Attempts", "default": "0", "read_only": 1},
+  {"fieldname": "last_error", "fieldtype": "Small Text", "label": "Last Error", "read_only": 1},
+  {"fieldname": "started_at", "fieldtype": "Datetime", "label": "Started At", "read_only": 1},
+  {"fieldname": "finished_at", "fieldtype": "Datetime", "label": "Finished At", "read_only": 1}
+ ],
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
+ ],
+ "track_changes": 1
+}

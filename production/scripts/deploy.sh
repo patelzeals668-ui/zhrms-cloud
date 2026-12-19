@@ -5,6 +5,11 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 IMAGE_TAG=""
 BUILD_LOCAL=1
+PREVIOUS_TAG=""
+PRE_DEPLOY_MANIFEST=""
+SITES=""
+MIGRATION_STARTED=0
+MAINTENANCE_ENABLED=0
 
 while (($#)); do
 	case "$1" in
@@ -25,16 +30,13 @@ while (($#)); do
 	esac
 done
 
-exec 9>"$PRODUCTION_DIR/.deploy.lock"
-if ! flock -n 9; then
-	printf 'Another production deployment is already running.\n' >&2
-	exit 1
-fi
+acquire_deploy_lock
 
 for key in DB_ROOT_PASSWORD ADMIN_PASSWORD RESTIC_REPOSITORY RESTIC_PASSWORD; do
 	require_production_secret "$key"
 done
-
+SITE_NAME="$(read_env_value SITE_NAME)"
+init_site_name
 chmod 600 "$ENV_FILE"
 
 if (( BUILD_LOCAL )); then
@@ -48,15 +50,6 @@ else
 		printf 'Production image tag must be a full 40-character commit SHA.\n' >&2
 		exit 2
 	fi
-fi
-
-if [[ "$(read_env_value SITE_NAME)" != "hrms.zautomation.tech" ]]; then
-	printf 'SITE_NAME must be hrms.zautomation.tech for this production deployment.\n' >&2
-	exit 1
-fi
-if [[ "$(read_env_value DOMAIN)" != "hrms.zautomation.tech" ]]; then
-	printf 'DOMAIN must be hrms.zautomation.tech for this production deployment.\n' >&2
-	exit 1
 fi
 
 export CUSTOM_TAG="$IMAGE_TAG"
@@ -73,9 +66,7 @@ verify_firebase_credentials() {
 		'test -s "$GOOGLE_APPLICATION_CREDENTIALS" && test -r "$GOOGLE_APPLICATION_CREDENTIALS"'
 }
 
-# Check access as the actual image user before touching the running site.
 verify_firebase_credentials
-
 compose up -d db redis-cache redis-queue
 wait_for_healthy db 240
 wait_for_healthy redis-cache 60
@@ -83,66 +74,128 @@ wait_for_healthy redis-queue 60
 compose run --rm -T --no-deps configurator
 
 site_status="$(compose run --rm -T --no-deps --entrypoint bash backend -ec '
-	if [[ -f "sites/$SITE_NAME/site_config.json" ]]; then
+	shopt -s nullglob
+	configs=(sites/*/site_config.json)
+	if ((${#configs[@]})); then
 		printf site-present
 	else
 		printf site-absent
 	fi
 ')"
+ensure_tenant_registry
 
-PREVIOUS_TAG=""
-PRE_DEPLOY_SNAPSHOT=""
-if [[ "$site_status" == *site-present* ]]; then
-	PREVIOUS_TAG="$(cat "$PRODUCTION_DIR/.deployment-image-tag" 2>/dev/null || read_env_value CUSTOM_TAG)"
-	if [[ ! "$PREVIOUS_TAG" =~ ^[0-9a-f]{40}$ ]]; then
-		printf 'Existing site found but no previous immutable image tag is recorded; refusing migration.\n' >&2
-		exit 1
-	fi
-	if [[ "$PREVIOUS_TAG" != "$IMAGE_TAG" ]]; then
-		PRE_DEPLOY_SNAPSHOT="$("$SCRIPT_DIR/backup.sh" "predeploy-$IMAGE_TAG")"
-		if [[ ! "$PRE_DEPLOY_SNAPSHOT" =~ ^[[:xdigit:]]{8,64}$ ]]; then
-			printf 'Pre-deployment backup did not return a valid Restic snapshot ID.\n' >&2
-			exit 1
-		fi
-	fi
-fi
+tenant_command() {
+	local site="$1"
+	shift
+	compose run --rm -T --no-deps backend bench --site "$site" "$@"
+}
 
-rollback_on_error() {
+deployment_failed() {
 	local status="$?"
+	local rollback_ok=1
 	trap - ERR
-	if [[ -n "$PRE_DEPLOY_SNAPSHOT" && -n "$PREVIOUS_TAG" ]]; then
-		printf 'Deployment failed; restoring snapshot %s and image %s.\n' "$PRE_DEPLOY_SNAPSHOT" "$PREVIOUS_TAG" >&2
+	set +e
+
+	if ! compose stop proxy frontend websocket scheduler queue-short queue-long backend; then
+		printf 'Unable to confirm that application services stopped.\n' >&2
+		rollback_ok=0
+	fi
+
+	if [[ "$PREVIOUS_TAG" =~ ^[0-9a-f]{40}$ ]]; then
 		export CUSTOM_TAG="$PREVIOUS_TAG"
-		if compose pull backend \
-			&& verify_firebase_credentials \
-			&& compose up -d db redis-cache redis-queue configurator backend \
-			&& "$SCRIPT_DIR/restore.sh" --snapshot "$PRE_DEPLOY_SNAPSHOT" --rollback; then
-			printf 'Database, files and image were rolled back to the pre-deployment state.\n' >&2
-		else
-			printf 'Automatic rollback did not complete. Keep the site in maintenance mode and use DEPLOYMENT.md recovery steps.\n' >&2
+		if (( rollback_ok )); then
+			compose pull backend || rollback_ok=0
+		fi
+
+		if (( rollback_ok && MIGRATION_STARTED )); then
+			if [[ -z "$PRE_DEPLOY_MANIFEST" || ! -s "$PRE_DEPLOY_MANIFEST" ]]; then
+				printf 'Rollback cannot proceed: verified tenant backup manifest is missing.\n' >&2
+				rollback_ok=0
+			elif ! "$SCRIPT_DIR/restore-manifest.sh" "$PRE_DEPLOY_MANIFEST"; then
+				printf 'Tenant recovery failed; application services remain stopped.\n' >&2
+				rollback_ok=0
+			fi
+		fi
+
+		if (( rollback_ok && MAINTENANCE_ENABLED )); then
+			while IFS= read -r site; do
+				[[ -n "$site" ]] || continue
+				tenant_command "$site" set-maintenance-mode off || rollback_ok=0
+			done <<< "$SITES"
+		fi
+
+		if (( rollback_ok )); then
+			compose up -d || rollback_ok=0
+			"$SCRIPT_DIR/healthcheck.sh" || rollback_ok=0
 		fi
 	else
-		printf 'Deployment failed before a recoverable existing-site deployment was active; no database was deleted.\n' >&2
+		printf 'No previous immutable image is recorded; services remain stopped for manual recovery.\n' >&2
+		rollback_ok=0
+	fi
+
+	if (( rollback_ok )); then
+		if (( MIGRATION_STARTED )); then
+			printf 'Deployment failed; all tenants were restored and the previous image is healthy.\n' >&2
+		else
+			printf 'Deployment failed before migration; the previous image is healthy.\n' >&2
+		fi
+	else
+		compose stop proxy frontend websocket scheduler queue-short queue-long backend >/dev/null 2>&1 || true
+		printf 'Deployment failed and automatic recovery did not complete; application services remain stopped.\n' >&2
+		printf 'Previous image: %s\n' "$PREVIOUS_TAG" >&2
+		printf 'Recovery manifest: %s\n' "$PRE_DEPLOY_MANIFEST" >&2
 	fi
 	exit "$status"
 }
-trap rollback_on_error ERR
 
-if [[ "$site_status" == *site-absent* ]]; then
-	compose run --rm -T --no-deps create-site
+PREVIOUS_TAG="$(cat "$PRODUCTION_DIR/.deployment-image-tag" 2>/dev/null || read_env_value CUSTOM_TAG)"
+if [[ "$site_status" == *site-present* ]]; then
+	if [[ ! "$PREVIOUS_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+		printf 'Existing site has no recorded previous immutable image; refusing migration.\n' >&2
+		exit 1
+	fi
+	SITES="$("$SCRIPT_DIR/list-sites.sh")"
+	[[ -n "$SITES" ]]
+	grep -Fxq -- "$SITE_NAME" <<< "$SITES" || {
+		printf 'SITE_NAME is not a registered existing tenant: %s\n' "$SITE_NAME" >&2
+		exit 1
+	}
+	trap deployment_failed ERR
+
+	MAINTENANCE_ENABLED=1
+	while IFS= read -r site; do
+		[[ -n "$site" ]] || continue
+		tenant_command "$site" set-maintenance-mode on
+	done <<< "$SITES"
+
+	compose stop proxy frontend websocket scheduler queue-short queue-long backend
+	PRE_DEPLOY_MANIFEST="$PRODUCTION_DIR/backup-manifests/predeploy-$IMAGE_TAG-$(date -u +%Y%m%dT%H%M%SZ)-$$.tsv"
+	"$SCRIPT_DIR/backup-all-sites.sh" "predeploy-$IMAGE_TAG" \
+		--manifest "$PRE_DEPLOY_MANIFEST" >/dev/null
+	"$SCRIPT_DIR/restore-manifest.sh" --verify-only "$PRE_DEPLOY_MANIFEST"
+
+	MIGRATION_STARTED=1
+	"$SCRIPT_DIR/migrate-all-sites.sh"
+
+	while IFS= read -r site; do
+		[[ -n "$site" ]] || continue
+		tenant_command "$site" set-maintenance-mode off
+	done <<< "$SITES"
+	MAINTENANCE_ENABLED=0
 else
-	compose run --rm -T --no-deps --entrypoint bash backend -ec \
-		'bench --site "$SITE_NAME" set-maintenance-mode on'
-	compose stop frontend websocket scheduler queue-short queue-long
-	compose up -d backend
-	compose run --rm -T --no-deps backend bench --site "$SITE_NAME" migrate
+	trap deployment_failed ERR
+	registry="$(tenant_registry_path)"
+	grep -Fxq -- "$SITE_NAME" "$registry" || {
+		printf 'Initial SITE_NAME must be registered in %s before site creation.\n' "$registry" >&2
+		exit 1
+	}
+	compose run --rm -T --no-deps create-site
 fi
 
 compose up -d
-if [[ "$site_status" == *site-present* ]]; then
-	compose exec -T backend bench --site "$SITE_NAME" set-maintenance-mode off
-fi
+wait_for_healthy backend 300
 "$SCRIPT_DIR/healthcheck.sh"
+trap - ERR
 
 printf '%s\n' "$IMAGE_TAG" > "$PRODUCTION_DIR/.deployment-image-tag"
 write_env_value CUSTOM_TAG "$IMAGE_TAG"
@@ -153,7 +206,7 @@ if command -v crontab >/dev/null 2>&1; then
 	(crontab -l 2>/dev/null || true) | grep -Fv '# zhrms-cloud-backup' > "$cron_file" || true
 	printf '%s /bin/bash %q >> %q 2>&1 # zhrms-cloud-backup\n' \
 		"${BACKUP_CRON_SCHEDULE:-20 2 * * *}" \
-		"$SCRIPT_DIR/backup.sh" \
+		"$SCRIPT_DIR/backup-all-sites.sh" \
 		"$PRODUCTION_DIR/backup.log" >> "$cron_file"
 	crontab "$cron_file"
 	rm -f -- "$cron_file"
@@ -163,5 +216,4 @@ else
 	exit 1
 fi
 
-trap - ERR
-printf 'Deployment successful: https://hrms.zautomation.tech\n'
+printf 'Deployment successful for all registered tenants.\n'
