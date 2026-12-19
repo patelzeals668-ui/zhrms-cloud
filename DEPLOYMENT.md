@@ -223,6 +223,39 @@ The routing authorization service reads the registry file on each request.
 Only exact registered hostnames are authorized for HTTP routing and on-demand
 TLS; unknown hosts remain denied even if a certificate was previously issued.
 
+## SaaS portal and control plane
+
+The public portal is served only for `LANDING_DOMAIN`; tenant hostnames continue
+through the exact-host registry and Frappe's dynamic `$$host` routing. Configure
+`SAAS_CONTROL_SITE` as the existing Frappe site that stores SaaS customer,
+tenant, provisioning-job, and audit records. Set `SAAS_TENANT_DOMAIN` to the
+domain suffix used for workspace hostnames, `SAAS_PUBLIC_URL` to the HTTPS
+landing URL, `SAAS_CONTACT_EMAIL` to a monitored support address, and
+`SAAS_SUPER_ADMIN_EMAILS` to a comma-separated allowlist of control-plane admin
+accounts. The default trial is 15 days; `SAAS_DEFAULT_TRIAL_DAYS` accepts
+durations from 1 to 90 days.
+
+Each workspace must have a matching entry in `SAAS_FIREBASE_WEB_CONFIGS_JSON`
+before provisioning. Entries contain only that workspace's public Firebase Web
+App configuration and public VAPID key; never put service-account credentials
+or other private keys in this setting. Firebase server credentials remain
+limited to the existing notification workers. Customer verification and
+provisioning mail require outgoing email to be configured on the control site.
+
+The portal and provisioning worker use immutable commit tags. The dedicated
+worker has no published port or Docker socket and shares the maintenance lock
+with deployment, backup, and migration scripts. It receives database
+provisioning credentials and can write the tenant registry; protect the VPS
+and its Docker access accordingly. The admin interface supports manual trial
+and subscription status changes; payment processing is not configured.
+
+The control-plane and portal work is a foundation, not acceptance evidence for
+a production SaaS launch. Company onboarding records, employee invitations and login, end-to-end
+subscription enforcement, and complete two-tenant customer-journey acceptance
+remain incomplete and require isolated runtime testing. Do not enable public
+registration or deploy this feature until those checks have passed and a
+reviewed release is approved.
+
 ## Persistent data, backups, and restore
 
 Named Compose volumes persist MariaDB (`db-data`), Frappe site configuration

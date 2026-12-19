@@ -21,9 +21,18 @@ jobs:
     timeout-minutes: 90
     env:
       CUSTOM_IMAGE: ghcr.io/${{ github.repository }}
+      SAAS_PORTAL_IMAGE: ghcr.io/${{ github.repository }}-portal
       CUSTOM_TAG: ${{ github.sha }}
       SITE_NAME: tenant-a.example.test
       SECOND_SITE_NAME: tenant-b.example.test
+      SAAS_CONTROL_SITE: tenant-a.example.test
+      SAAS_TENANT_DOMAIN: example.test
+      SAAS_PUBLIC_URL: https://zautomation.tech
+      LANDING_DOMAIN: zautomation.tech
+      SAAS_DEFAULT_TRIAL_DAYS: "15"
+      SAAS_CONTACT_EMAIL: support@example.test
+      SAAS_SUPER_ADMIN_EMAILS: admin@example.test
+      SAAS_FIREBASE_WEB_CONFIGS_JSON: "{}"
       ACME_EMAIL: ci@example.test
       DB_ROOT_PASSWORD: ci-database-password-not-for-production
       ADMIN_PASSWORD: ci-admin-password-not-for-production
@@ -51,13 +60,21 @@ jobs:
           python -m compileall -q hrms smart_attendance
           docker compose --env-file production/.env.example --profile "*" \
             -f production/compose.yml config --quiet
-          docker run --rm --network none -e "ACME_EMAIL=$ACME_EMAIL" \
+          docker run --rm --network none \
+            -e "ACME_EMAIL=$ACME_EMAIL" -e "LANDING_DOMAIN=$LANDING_DOMAIN" \
             -v "$PWD/production/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2.10.2-alpine caddy validate \
             --config /etc/caddy/Caddyfile --adapter caddyfile
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Build public SaaS portal for CI
+        run: |
+          docker build --platform linux/amd64 \
+            --file saas-portal/Containerfile \
+            --tag "$SAAS_PORTAL_IMAGE:$CUSTOM_TAG" \
+            saas-portal
 
       - name: Build immutable image for integration tests
         uses: docker/build-push-action@v6
@@ -80,8 +97,17 @@ jobs:
           cat > "$RUNNER_TEMP/zhrms-ci.env" <<EOF
           FIREBASE_CREDENTIAL_FILE=$RUNNER_TEMP/unused-firebase-credential
           CUSTOM_IMAGE=$CUSTOM_IMAGE
+          SAAS_PORTAL_IMAGE=$SAAS_PORTAL_IMAGE
           CUSTOM_TAG=$CUSTOM_TAG
           SITE_NAME=$SITE_NAME
+          SAAS_CONTROL_SITE=$SAAS_CONTROL_SITE
+          SAAS_TENANT_DOMAIN=$SAAS_TENANT_DOMAIN
+          SAAS_PUBLIC_URL=$SAAS_PUBLIC_URL
+          LANDING_DOMAIN=$LANDING_DOMAIN
+          SAAS_DEFAULT_TRIAL_DAYS=$SAAS_DEFAULT_TRIAL_DAYS
+          SAAS_CONTACT_EMAIL=$SAAS_CONTACT_EMAIL
+          SAAS_SUPER_ADMIN_EMAILS=$SAAS_SUPER_ADMIN_EMAILS
+          SAAS_FIREBASE_WEB_CONFIGS_JSON=$SAAS_FIREBASE_WEB_CONFIGS_JSON
           ACME_EMAIL=$ACME_EMAIL
           DB_ROOT_PASSWORD=$DB_ROOT_PASSWORD
           ADMIN_PASSWORD=$ADMIN_PASSWORD
@@ -110,7 +136,7 @@ jobs:
             "${compose[@]}" run --rm -T --no-deps backend \
               bench --site "$site" set-config ci_tenant_marker "$site"
           done
-          "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
+          "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler provisioner saas-portal
           for worker in queue-short queue-long; do
             "${compose[@]}" exec -T "$worker" sh -ec \
               'test -r "$GOOGLE_APPLICATION_CREDENTIALS"'
@@ -127,6 +153,8 @@ jobs:
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
             --app hrms --module hrms.controllers.tests.test_attendance_reminders
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
+            --app hrms --module hrms.tests.test_saas_control
+          "${compose[@]}" exec -T backend bench --site "$SITE_NAME" run-tests \
             --app smart_attendance --module smart_attendance.tests.test_api
           "${compose[@]}" exec -T frontend curl --fail --silent \
             -H "Host: $SITE_NAME" http://127.0.0.1:8080/api/method/ping
@@ -138,6 +166,8 @@ jobs:
           "${compose[@]}" exec -T frontend curl --fail --silent \
             -H "Host: $SITE_NAME" \
             'http://127.0.0.1:8080/socket.io/?EIO=4&transport=polling'
+          "${compose[@]}" exec -T saas-portal node -e \
+            'fetch("http://127.0.0.1:3000/api/health").then(async r=>{if(!r.ok)process.exit(1);const j=await r.json();if(j.status!=="ok")process.exit(1)}).catch(()=>process.exit(1))'
           export ENV_FILE="$RUNNER_TEMP/zhrms-ci.env"
           export COMPOSE_PROJECT_NAME
           mkdir -p production/backup-manifests
@@ -151,7 +181,7 @@ jobs:
           production/scripts/migrate-all-sites.sh
           "${compose[@]}" stop frontend websocket scheduler queue-short queue-long backend
           production/scripts/restore-manifest.sh "$manifest"
-          "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler
+          "${compose[@]}" up -d backend frontend websocket queue-short queue-long scheduler provisioner
           "${compose[@]}" exec -T backend bench --site "$SITE_NAME" migrate
           "${compose[@]}" exec -T backend bench --site "$SECOND_SITE_NAME" migrate
         shell: bash
@@ -179,6 +209,18 @@ jobs:
             FRAPPE_DOCKER_BRANCH=version-16
             FRAPPE_DOCKER_REF=632dc485163f444c053b75e0195b99503ad84b8b
 
+      - name: Publish reviewed main-branch SaaS portal image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: saas-portal
+          file: saas-portal/Containerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.SAAS_PORTAL_IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Capture integration diagnostics
         if: always()
         run: |
@@ -202,7 +244,7 @@ jobs:
           else
             echo "No backend container was created."
           fi
-          for service in backend db redis-cache redis-queue scheduler queue-short queue-long; do
+          for service in backend db redis-cache redis-queue scheduler queue-short queue-long provisioner saas-portal; do
             echo "=== $service logs ==="
             "${compose[@]}" logs --no-color "$service"
           done

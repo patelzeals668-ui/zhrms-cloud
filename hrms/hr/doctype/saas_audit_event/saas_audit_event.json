@@ -1,0 +1,18 @@
+{
+ "doctype": "DocType",
+ "name": "SaaS Audit Event",
+ "module": "HR",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "field_order": ["actor", "action", "target", "details"],
+ "fields": [
+  {"fieldname": "actor", "fieldtype": "Data", "label": "Actor", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "action", "fieldtype": "Data", "label": "Action", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "target", "fieldtype": "Data", "label": "Target", "reqd": 1},
+  {"fieldname": "details", "fieldtype": "JSON", "label": "Details"}
+ ],
+ "permissions": [
+  {"role": "System Manager", "read": 1, "create": 1, "report": 1, "export": 1}
+ ],
+ "track_changes": 0
+}

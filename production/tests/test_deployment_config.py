@@ -51,6 +51,8 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 				"scheduler",
 				"proxy",
 				"tenant-registry",
+				"provisioner",
+				"saas-portal",
 			}.issubset(self.compose["services"])
 		)
 
@@ -160,8 +162,9 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertIn("python -m unittest discover -s production/tests -v", workflow)
 		self.assertEqual(
 			workflow.count("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
-			2,
+			3,
 		)
+		self.assertEqual(workflow.count("push: true"), 2)
 		deploy_workflow = (ROOT / ".github" / "workflows" / "production-deploy.yml").read_text(
 			encoding="utf-8"
 		)
@@ -179,14 +182,38 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 		self.assertIn(":443 {", caddyfile)
 		self.assertIn("on_demand_tls", caddyfile)
 		self.assertIn("forward_auth tenant-registry:8080", caddyfile)
+		self.assertIn("@landing host {$LANDING_DOMAIN}", caddyfile)
+		self.assertIn("reverse_proxy saas-portal:3000", caddyfile)
 		self.assertNotIn("{$DOMAIN}", caddyfile)
 		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
 		self.assertIn("caddy:2.10.2-alpine caddy validate", workflow)
 
+	def test_provisioning_worker_shares_maintenance_lock_and_is_not_public(self):
+		compose = self.compose["services"]
+		registry_mount = next(
+			mount for mount in compose["provisioner"]["volumes"] if mount["target"] == "/etc/zhrms"
+		)
+		self.assertEqual(registry_mount["type"], "bind")
+		self.assertEqual(registry_mount["source"], str(PRODUCTION / "tenant-registry"))
+		self.assertFalse(registry_mount.get("read_only", False))
+		self.assertEqual(
+			compose["provisioner"]["command"], ["bench", "worker", "--queue", "saas-provisioning"]
+		)
+		self.assertNotIn("ports", compose["provisioner"])
+		lib = (PRODUCTION / "scripts" / "lib.sh").read_text(encoding="utf-8")
+		provisioner = (ROOT / "hrms" / "api" / "saas_provisioning.py").read_text(encoding="utf-8")
+		self.assertIn("$PRODUCTION_DIR/tenant-registry/.deploy.lock", lib)
+		self.assertIn('"/etc/zhrms/.deploy.lock"', provisioner)
+		self.assertIn("fcntl.LOCK_EX", provisioner)
+		self.assertIn(
+			'queue="saas-provisioning"',
+			(ROOT / "hrms" / "api" / "saas_control.py").read_text(encoding="utf-8"),
+		)
+
 	def test_tenant_registry_and_backup_restore_are_exact_and_locked(self):
 		registry = (PRODUCTION / "tenant_registry.py").read_text(encoding="utf-8")
 		self.assertIn('parsed.path != "/authorize"', registry)
-		self.assertIn("domain in registered_domains()", registry)
+		self.assertIn("domain in authorized_domains()", registry)
 		self.assertIn("self.send_error(403)", registry)
 
 		backup = (PRODUCTION / "scripts" / "backup-all-sites.sh").read_text(encoding="utf-8")

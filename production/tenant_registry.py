@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 REGISTRY = Path(os.environ.get("TENANT_REGISTRY_FILE", "/etc/zhrms/tenant-domains.txt"))
+LANDING_DOMAIN = os.environ.get("LANDING_DOMAIN", "").strip().lower()
 DOMAIN_RE = re.compile(
 	r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z"
 )
@@ -24,6 +25,15 @@ def registered_domains():
 	return domains
 
 
+def authorized_domains():
+	domains = registered_domains()
+	if LANDING_DOMAIN:
+		if not DOMAIN_RE.fullmatch(LANDING_DOMAIN):
+			raise ValueError("Invalid landing domain configuration")
+		domains.add(LANDING_DOMAIN)
+	return domains
+
+
 class Handler(BaseHTTPRequestHandler):
 	def do_GET(self):
 		parsed = urlparse(self.path)
@@ -32,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
 			return
 		domain = parse_qs(parsed.query).get("domain", [""])[0].lower().rstrip(".")
 		try:
-			allowed = domain in registered_domains()
+			allowed = domain in authorized_domains()
 		except (OSError, ValueError):
 			self.send_error(503)
 			return

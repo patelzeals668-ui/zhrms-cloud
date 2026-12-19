@@ -103,6 +103,7 @@ jinja = {
 # before_install = "hrms.install.before_install"
 after_install = "hrms.install.after_install"
 after_migrate = "hrms.setup.update_select_perm_after_install"
+before_request = ["hrms.api.saas_control.enforce_tenant_subscription"]
 
 setup_wizard_requires = "assets/hrms/js/setup_wizard.js"
 setup_wizard_stages = "hrms.setup_wizard.get_setup_stages"
@@ -276,6 +277,7 @@ scheduler_events = {
 		"hrms.hr.doctype.interview.interview.send_interview_reminder",
 		"hrms.controllers.attendance_reminders.run_attendance_reminders",
 		"hrms.api.employee_push.retry_submissions",
+		"hrms.api.saas_provisioning.enqueue_queued_provisioning_jobs",
 	],
 	"hourly_long": [
 		"hrms.hr.doctype.shift_type.shift_type.update_last_sync_of_checkin",
@@ -294,6 +296,7 @@ scheduler_events = {
 		"hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry.process_expired_allocation",
 		"hrms.hr.utils.generate_leave_encashment",
 		"hrms.hr.utils.allocate_earned_leaves",
+		"hrms.api.saas_provisioning.sync_control_plane_tenants",
 	],
 	"weekly": ["hrms.controllers.employee_reminders.send_reminders_in_advance_weekly"],
 	"monthly": ["hrms.controllers.employee_reminders.send_reminders_in_advance_monthly"],

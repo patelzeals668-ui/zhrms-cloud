@@ -51,8 +51,9 @@ createResource({
 	params: { employee: employee.data.name },
 	auto: !props.id,
 	onSuccess(data) {
-		const approver = formFields.data?.find((field) => field.fieldname === "approver")
-		approver.documentList = data?.map((approver) => ({
+		const approverField = formFields.data?.find((field) => field.fieldname === "approver")
+		if (!approverField) return
+		approverField.documentList = data?.map((approver) => ({
 			label: approver.full_name ? `${approver.name} : ${approver.full_name}` : approver.name,
 			value: approver.name,
 		}))
@@ -81,7 +82,7 @@ watch(
 // helper functions
 function setFormReadOnly() {
 	if (shiftRequest.value.approver === employee.data.user_id) return
-	formFields.data.map((field) => (field.read_only = true))
+	formFields.data?.forEach((field) => (field.read_only = true))
 }
 
 function validateDates(from_date, to_date) {
@@ -89,8 +90,8 @@ function validateDates(from_date, to_date) {
 
 	const error_message = from_date > to_date ? __("To Date cannot be before From Date") : ""
 
-	const from_date_field = formFields.data.find((field) => field.fieldname === "from_date")
-	from_date_field.error_message = error_message
+	const fromDateField = formFields.data?.find((field) => field.fieldname === "from_date")
+	if (fromDateField) fromDateField.error_message = error_message
 }
 
 function validateForm() {

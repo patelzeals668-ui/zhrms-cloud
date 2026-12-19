@@ -21,7 +21,9 @@ class TenantRegistryTests(unittest.TestCase):
 				encoding="utf-8",
 			)
 			previous = os.environ.get("TENANT_REGISTRY_FILE")
+			previous_landing = os.environ.get("LANDING_DOMAIN")
 			os.environ["TENANT_REGISTRY_FILE"] = str(registry)
+			os.environ["LANDING_DOMAIN"] = "zautomation.example.test"
 			try:
 				spec = importlib.util.spec_from_file_location("tenant_registry_test", MODULE_PATH)
 				module = importlib.util.module_from_spec(spec)
@@ -31,6 +33,10 @@ class TenantRegistryTests(unittest.TestCase):
 					os.environ.pop("TENANT_REGISTRY_FILE", None)
 				else:
 					os.environ["TENANT_REGISTRY_FILE"] = previous
+				if previous_landing is None:
+					os.environ.pop("LANDING_DOMAIN", None)
+				else:
+					os.environ["LANDING_DOMAIN"] = previous_landing
 
 			server = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
 			thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -38,6 +44,8 @@ class TenantRegistryTests(unittest.TestCase):
 			try:
 				base_url = f"http://127.0.0.1:{server.server_port}/authorize?domain="
 				with urlopen(base_url + "tenant-a.example.test", timeout=3) as response:
+					self.assertEqual(response.status, 204)
+				with urlopen(base_url + "zautomation.example.test", timeout=3) as response:
 					self.assertEqual(response.status, 204)
 				with self.assertRaises(HTTPError) as error:
 					urlopen(base_url + "unknown.example.test", timeout=3)

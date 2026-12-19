@@ -98,8 +98,9 @@ ensure_tenant_registry() {
 
 acquire_deploy_lock() {
 	local lock_file expected current
-	lock_file="${DEPLOY_LOCK_FILE:-$PRODUCTION_DIR/.deploy.lock}"
+	lock_file="${DEPLOY_LOCK_FILE:-$PRODUCTION_DIR/tenant-registry/.deploy.lock}"
 	expected="$(readlink -m -- "$lock_file")"
+	mkdir -p -- "$(dirname -- "$lock_file")"
 	if [[ "${DEPLOY_LOCK_HELD:-0}" == 1 && -e "/proc/$$/fd/9" ]]; then
 		current="$(readlink -f -- "/proc/$$/fd/9" 2>/dev/null || true)"
 		if [[ "$current" == "$expected" ]] && flock -n 9; then

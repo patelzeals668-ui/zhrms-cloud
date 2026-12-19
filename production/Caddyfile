@@ -7,10 +7,16 @@
 }
 
 :80 {
-	forward_auth tenant-registry:8080 {
-		uri /authorize?domain={http.request.host}
+	@landing host {$LANDING_DOMAIN}
+	handle @landing {
+		redir https://{http.request.host}{uri} permanent
 	}
-	redir https://{http.request.host}{uri} permanent
+	handle {
+		forward_auth tenant-registry:8080 {
+			uri /authorize?domain={http.request.host}
+		}
+		redir https://{http.request.host}{uri} permanent
+	}
 }
 
 :443 {
@@ -26,11 +32,18 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
 
-	forward_auth tenant-registry:8080 {
-		uri /authorize?domain={http.request.host}
+	@landing host {$LANDING_DOMAIN}
+	handle @landing {
+		reverse_proxy saas-portal:3000
 	}
 
-	@websocket path /socket.io/*
-	reverse_proxy @websocket websocket:9000
-	reverse_proxy frontend:8080
+	handle {
+		forward_auth tenant-registry:8080 {
+			uri /authorize?domain={http.request.host}
+		}
+
+		@websocket path /socket.io/*
+		reverse_proxy @websocket websocket:9000
+		reverse_proxy frontend:8080
+	}
 }

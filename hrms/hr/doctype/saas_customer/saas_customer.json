@@ -1,0 +1,44 @@
+{
+ "doctype": "DocType",
+ "name": "SaaS Customer",
+ "module": "HR",
+ "autoname": "field:email",
+ "engine": "InnoDB",
+ "field_order": [
+  "email",
+  "first_name",
+  "last_name",
+  "company_name",
+  "workspace_slug",
+  "status",
+  "verification_token_hash",
+  "verification_expires_at",
+  "verified_at",
+  "user",
+  "tenant"
+ ],
+ "fields": [
+  {"fieldname": "email", "fieldtype": "Data", "label": "Email", "reqd": 1, "unique": 1},
+  {"fieldname": "first_name", "fieldtype": "Data", "label": "First Name", "reqd": 1},
+  {"fieldname": "last_name", "fieldtype": "Data", "label": "Last Name"},
+  {"fieldname": "company_name", "fieldtype": "Data", "label": "Company Name", "reqd": 1},
+  {"fieldname": "workspace_slug", "fieldtype": "Data", "label": "Workspace", "reqd": 1, "unique": 1},
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Pending Verification\nActive\nSuspended",
+   "default": "Pending Verification",
+   "reqd": 1
+  },
+  {"fieldname": "verification_token_hash", "fieldtype": "Data", "label": "Verification Token Hash", "hidden": 1},
+  {"fieldname": "verification_expires_at", "fieldtype": "Datetime", "label": "Verification Expires At", "hidden": 1},
+  {"fieldname": "verified_at", "fieldtype": "Datetime", "label": "Verified At", "read_only": 1},
+  {"fieldname": "user", "fieldtype": "Link", "label": "User", "options": "User", "read_only": 1},
+  {"fieldname": "tenant", "fieldtype": "Link", "label": "Tenant", "options": "SaaS Tenant", "read_only": 1}
+ ],
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
+ ],
+ "track_changes": 1
+}

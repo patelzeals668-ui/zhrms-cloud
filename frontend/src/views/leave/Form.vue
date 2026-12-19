@@ -75,6 +75,7 @@ const formFields = createResource({
 	onSuccess(_data) {
 		leaveApprovalDetails.reload()
 		leaveTypes.reload()
+		setHalfDayDate(leaveApplication.value.half_day)
 	},
 })
 formFields.reload()
@@ -159,7 +160,7 @@ watch(
 watch(
 	() => leaveApplication.value.leave_approver,
   	(newApprover) => {
-			const approverField = formFields.data.find(f => f.fieldname === "leave_approver")
+		const approverField = formFields.data?.find(f => f.fieldname === "leave_approver")
 			const selected = approverField?.documentList?.find(opt => opt.value === newApprover)
 			leaveApplication.value.leave_approver_name = selected?.label?.split(" : ")[1] || ""
   }
@@ -193,7 +194,7 @@ function getFilteredFields(fields) {
 
 function setFormReadOnly() {
 	if (leaveApplication.value.leave_approver === sessionEmployee.data.user_id) return
-	formFields.data.map((field) => (field.read_only = true))
+	formFields.data?.forEach((field) => (field.read_only = true))
 }
 
 function validateDates(from_date, to_date) {
@@ -202,10 +203,10 @@ function validateDates(from_date, to_date) {
 	const error_message =
 		from_date > to_date ? __("To Date cannot be before From Date") : ""
 
-	const from_date_field = formFields.data.find(
+	const from_date_field = formFields.data?.find(
 		(field) => field.fieldname === "from_date"
 	)
-	from_date_field.error_message = error_message
+	if (from_date_field) from_date_field.error_message = error_message
 }
 
 function setTotalLeaveDays() {
@@ -250,9 +251,10 @@ function setLeaveBalance() {
 }
 
 function setHalfDayDate(half_day) {
-	const half_day_date = formFields.data.find(
+	const half_day_date = formFields.data?.find(
 		(field) => field.fieldname === "half_day_date"
 	)
+	if (!half_day_date) return
 	half_day_date.hidden = !half_day
 	half_day_date.reqd = half_day
 
@@ -266,9 +268,10 @@ function setHalfDayDate(half_day) {
 }
 
 function setHalfDayDateRange() {
-	const half_day_date = formFields.data.find(
+	const half_day_date = formFields.data?.find(
 		(field) => field.fieldname === "half_day_date"
 	)
+	if (!half_day_date) return
 	half_day_date.minDate = leaveApplication.value.from_date
 	half_day_date.maxDate = leaveApplication.value.to_date
 }
@@ -277,6 +280,7 @@ function setLeaveApprovers(data) {
 	const leave_approver = formFields.data?.find(
 		(field) => field.fieldname === "leave_approver"
 	)
+	if (!leave_approver) return
 	leave_approver.reqd = data?.is_mandatory
 	leave_approver.documentList = data?.department_approvers.map((approver) => ({
 		label: approver.full_name
@@ -292,9 +296,10 @@ function setLeaveApprovers(data) {
 }
 
 function setLeaveTypes(data) {
-	const leave_type = formFields.data.find(
+	const leave_type = formFields.data?.find(
 		(field) => field.fieldname === "leave_type"
 	)
+	if (!leave_type) return
 	leave_type.documentList = data?.map((leave_type) => ({
 		label: leave_type,
 		value: leave_type,

@@ -46,6 +46,10 @@ const formFields = createResource({
 			(field) => !["employee", "employee_name", "status", "company"].includes(field.fieldname)
 		)
 	},
+	onSuccess(fields) {
+		const halfDayDate = fields.find((field) => field.fieldname === "half_day_date")
+		if (halfDayDate) halfDayDate.hidden = !attendanceRequest.value.half_day
+	},
 })
 
 // form scripts
@@ -84,14 +88,14 @@ watch(
 watch(
 	() => attendanceRequest.value.half_day,
 	(half_day) => {
-		const half_day_date = formFields.data.find((field) => field.fieldname === "half_day_date")
-		half_day_date.hidden = !half_day
+		const halfDayDate = formFields.data?.find((field) => field.fieldname === "half_day_date")
+		if (halfDayDate) halfDayDate.hidden = !half_day
 	}
 )
 
 // helper functions
 function setFormReadOnly() {
-	formFields.data.map((field) => (field.read_only = true))
+	formFields.data?.forEach((field) => (field.read_only = true))
 }
 
 function validateDates(from_date, to_date) {
@@ -99,8 +103,8 @@ function validateDates(from_date, to_date) {
 
 	const error_message = from_date > to_date ? __("To Date cannot be before From Date") : ""
 
-	const from_date_field = formFields.data.find((field) => field.fieldname === "from_date")
-	from_date_field.error_message = error_message
+	const fromDateField = formFields.data?.find((field) => field.fieldname === "from_date")
+	if (fromDateField) fromDateField.error_message = error_message
 }
 
 function onFormReloaded() {

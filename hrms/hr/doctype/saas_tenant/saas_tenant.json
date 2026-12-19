@@ -1,0 +1,64 @@
+{
+ "doctype": "DocType",
+ "name": "SaaS Tenant",
+ "module": "HR",
+ "autoname": "field:workspace_slug",
+ "engine": "InnoDB",
+ "field_order": [
+  "workspace_slug",
+  "domain",
+  "customer",
+  "owner_email",
+  "company_name",
+  "provisioning_status",
+  "subscription_status",
+  "trial_days",
+  "trial_started_on",
+  "trial_expires_on",
+  "employee_count",
+  "health_status",
+  "last_health_check"
+ ],
+ "fields": [
+  {"fieldname": "workspace_slug", "fieldtype": "Data", "label": "Workspace", "reqd": 1, "unique": 1},
+  {"fieldname": "domain", "fieldtype": "Data", "label": "Domain", "reqd": 1, "unique": 1},
+  {"fieldname": "customer", "fieldtype": "Link", "label": "Customer", "options": "SaaS Customer", "reqd": 1},
+  {"fieldname": "owner_email", "fieldtype": "Data", "label": "Owner Email", "reqd": 1},
+  {"fieldname": "company_name", "fieldtype": "Data", "label": "Company Name", "reqd": 1},
+  {
+   "fieldname": "provisioning_status",
+   "fieldtype": "Select",
+   "label": "Provisioning Status",
+   "options": "Pending Verification\nQueued\nProvisioning\nActive\nFailed\nSuspended",
+   "default": "Pending Verification",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "subscription_status",
+   "fieldtype": "Select",
+   "label": "Subscription Status",
+   "options": "Pending\nTrial\nActive\nExpired\nSuspended",
+   "default": "Pending",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {"fieldname": "trial_days", "fieldtype": "Int", "label": "Trial Days", "default": "15", "reqd": 1},
+  {"fieldname": "trial_started_on", "fieldtype": "Date", "label": "Trial Started On", "read_only": 1},
+  {"fieldname": "trial_expires_on", "fieldtype": "Date", "label": "Trial Expires On", "read_only": 1},
+  {"fieldname": "employee_count", "fieldtype": "Int", "label": "Employee Count", "default": "0", "read_only": 1},
+  {
+   "fieldname": "health_status",
+   "fieldtype": "Select",
+   "label": "Health Status",
+   "options": "Not Checked\nHealthy\nUnhealthy",
+   "default": "Not Checked",
+   "reqd": 1
+  },
+  {"fieldname": "last_health_check", "fieldtype": "Datetime", "label": "Last Health Check", "read_only": 1}
+ ],
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
+ ],
+ "track_changes": 1
+}
