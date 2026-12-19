@@ -85,9 +85,12 @@ Set strong, unique values for `DB_ROOT_PASSWORD`, `ADMIN_PASSWORD`, and
 `RESTIC_PASSWORD`; use a real S3 bucket URL in `RESTIC_REPOSITORY` and
 least-privilege S3 credentials in `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`. Set `SITE_NAME` to the initial Frappe site hostname
-and `ACME_EMAIL` to a monitored email address. Create the host-side registry
-before starting the stack; it must contain one exact Frappe site hostname per
-line and no unregistered site may remain in the sites volume:
+and `ACME_EMAIL` to a monitored email address. Deployment initializes a missing
+or empty host-side registry only when no Frappe sites exist or when exactly one
+existing site matches `SITE_NAME`. An empty registry with multiple sites, or a
+single site that does not match `SITE_NAME`, fails closed. A non-empty registry
+is never modified automatically. For a multi-site migration, manually review
+the current site list and populate one exact hostname per line:
 
 ```bash
 cp production/tenant-registry/tenant-domains.txt.example \
@@ -96,11 +99,11 @@ chmod 600 production/tenant-registry/tenant-domains.txt
 nano production/tenant-registry/tenant-domains.txt
 ```
 
-Replace the example hostname with the initial `SITE_NAME`. Add other customer
-hostnames only after provisioning them with `production/scripts/provision-tenant.sh`.
-The registry file is ignored by Git and mounted read-only into the routing
-authorization service. Keep secrets out of GitHub variables, workflow files,
-and commits.
+Replace the example hostname with the registered Frappe site hostnames. Add
+other tenant hostnames only after provisioning them with
+`production/scripts/provision-tenant.sh`. The registry file is ignored by Git
+and mounted read-only into the routing authorization service. Keep secrets
+out of GitHub variables, workflow files, and commits.
 
 Set the site time zone to `Asia/Kolkata` and verify company country/currency
 and India statutory payroll settings before processing payroll. For GPS

@@ -35,6 +35,7 @@ acquire_deploy_lock
 for key in DB_ROOT_PASSWORD ADMIN_PASSWORD RESTIC_REPOSITORY RESTIC_PASSWORD; do
 	require_production_secret "$key"
 done
+SITE_NAME="$(read_env_value SITE_NAME)"
 init_site_name
 chmod 600 "$ENV_FILE"
 
@@ -81,6 +82,7 @@ site_status="$(compose run --rm -T --no-deps --entrypoint bash backend -ec '
 		printf site-absent
 	fi
 ')"
+ensure_tenant_registry
 
 tenant_command() {
 	local site="$1"

@@ -3,18 +3,7 @@ set -Eeuo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-sites="$(
-	compose run --rm -T --no-deps \
-		--entrypoint bash backend -ec '
-		shopt -s nullglob
-		configs=(sites/*/site_config.json)
-		((${#configs[@]})) || exit 0
-		for config in "${configs[@]}"; do
-			site="${config#sites/}"
-			printf "%s\n" "${site%/site_config.json}"
-		done
-	'
-)"
+sites="$(discover_site_names)"
 registry="$(tenant_registry_path)"
 if [[ ! -f "$registry" ]]; then
 	printf 'Tenant domain registry is missing: %s\n' "$registry" >&2

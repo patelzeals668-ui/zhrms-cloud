@@ -33,6 +33,18 @@ init_site_name() {
 	export SITE_NAME
 }
 
+discover_site_names() {
+	compose run --rm -T --no-deps \
+		--entrypoint bash backend -ec '
+		shopt -s nullglob
+		configs=(sites/*/site_config.json)
+		for config in "${configs[@]}"; do
+			site="${config#sites/}"
+			printf "%s\n" "${site%/site_config.json}"
+		done
+	'
+}
+
 tenant_registry_path() {
 	printf '%s\n' "$PRODUCTION_DIR/tenant-registry/tenant-domains.txt"
 }
@@ -40,6 +52,48 @@ tenant_registry_path() {
 validate_tenant_domain() {
 	local domain="$1"
 	[[ "$domain" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
+}
+
+ensure_tenant_registry() {
+	local registry lock_file current_site temporary_file discovered_sites
+	local -a current_sites=()
+	registry="$(tenant_registry_path)"
+	[[ ! -e "$registry" || -f "$registry" ]] || {
+		printf 'Tenant domain registry is not a regular file: %s\n' "$registry" >&2
+		return 1
+	}
+	[[ ! -s "$registry" ]] || return 0
+
+	validate_tenant_domain "$SITE_NAME" || {
+		printf 'SITE_NAME is not a valid tenant hostname: %s\n' "$SITE_NAME" >&2
+		return 1
+	}
+
+	mkdir -p -- "$(dirname -- "$registry")"
+	lock_file="${registry}.lock"
+	exec 8>"$lock_file"
+	flock -x 8
+	[[ ! -s "$registry" ]] || return 0
+
+	discovered_sites="$(discover_site_names)" || return 1
+	while IFS= read -r current_site; do
+		[[ -n "$current_site" ]] && current_sites+=("$current_site")
+	done <<< "$discovered_sites"
+	if ((${#current_sites[@]} > 1)); then
+		printf 'Refusing to initialize an empty tenant registry for multiple existing sites.\n' >&2
+		return 1
+	fi
+	if ((${#current_sites[@]} == 1)) && [[ "${current_sites[0]}" != "$SITE_NAME" ]]; then
+		printf 'Existing site %s does not match configured SITE_NAME %s; refusing registry initialization.\n' \
+			"${current_sites[0]}" "$SITE_NAME" >&2
+		return 1
+	fi
+
+	temporary_file="$(mktemp "${registry}.XXXXXX")"
+	printf '%s\n' "$SITE_NAME" > "$temporary_file"
+	chmod 600 "$temporary_file"
+	mv -- "$temporary_file" "$registry"
+	printf 'Initialized tenant registry for configured site %s.\n' "$SITE_NAME" >&2
 }
 
 acquire_deploy_lock() {

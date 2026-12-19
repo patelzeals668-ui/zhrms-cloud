@@ -157,6 +157,7 @@ class ProductionDeploymentConfigTests(unittest.TestCase):
 	def test_feature_branch_runs_integration_without_publishing_or_deploying(self):
 		workflow = (ROOT / ".github" / "workflows" / "production-build.yml").read_text(encoding="utf-8")
 		self.assertIn("branches: [main, 'fix/**', 'feat/**']", workflow)
+		self.assertIn("python -m unittest discover -s production/tests -v", workflow)
 		self.assertEqual(
 			workflow.count("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
 			2,

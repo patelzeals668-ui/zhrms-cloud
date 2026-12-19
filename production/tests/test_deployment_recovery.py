@@ -15,6 +15,61 @@ FAILED_TAG = "a" * 40
 
 
 class DeploymentRecoveryIntegrationTests(unittest.TestCase):
+	def test_registry_bootstrap_is_limited_to_empty_or_matching_single_site(self):
+		with tempfile.TemporaryDirectory(prefix="zhrms-registry-bootstrap-") as directory:
+			root = Path(directory)
+			production = root / "production"
+			shutil.copytree(ROOT / "production", production, ignore=shutil.ignore_patterns("__pycache__"))
+			bin_dir = root / "bin"
+			bin_dir.mkdir()
+			docker = bin_dir / "docker"
+			docker.write_text(FAKE_DOCKER, encoding="utf-8")
+			docker.chmod(0o755)
+			env_file = production / ".env"
+			env_file.write_text(
+				"SITE_NAME=tenant-a.example.test\n",
+				encoding="utf-8",
+			)
+
+			environment = os.environ.copy()
+			environment.update(
+				{
+					"PATH": f"{bin_dir}:{environment['PATH']}",
+					"ENV_FILE": str(env_file),
+					"SITE_NAME": "ambient.example.test",
+					"FAKE_SITES": "tenant-a.example.test",
+				}
+			)
+			initialize = 'source "$1"; SITE_NAME="$(read_env_value SITE_NAME)"; ' "ensure_tenant_registry"
+			registry = production / "tenant-registry" / "tenant-domains.txt"
+			result = subprocess.run(
+				["bash", "-c", initialize, "_", str(production / "scripts" / "lib.sh")],
+				cwd=root,
+				env=environment,
+				capture_output=True,
+				text=True,
+				check=False,
+				timeout=10,
+			)
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertEqual(registry.read_text(encoding="utf-8"), "tenant-a.example.test\n")
+			self.assertEqual(registry.stat().st_mode & 0o777, 0o600)
+
+			registry.write_text("", encoding="utf-8")
+			environment["FAKE_SITES"] = "tenant-a.example.test,tenant-b.example.test"
+			result = subprocess.run(
+				["bash", "-c", initialize, "_", str(production / "scripts" / "lib.sh")],
+				cwd=root,
+				env=environment,
+				capture_output=True,
+				text=True,
+				check=False,
+				timeout=10,
+			)
+			self.assertNotEqual(result.returncode, 0)
+			self.assertIn("multiple existing sites", result.stderr)
+			self.assertEqual(registry.read_text(encoding="utf-8"), "")
+
 	def test_failed_migration_restores_every_tenant_before_services_restart(self):
 		with tempfile.TemporaryDirectory(prefix="zhrms-recovery-test-") as directory:
 			root = Path(directory)
@@ -59,6 +114,7 @@ class DeploymentRecoveryIntegrationTests(unittest.TestCase):
 				{
 					"PATH": f"{bin_dir}:{environment['PATH']}",
 					"ENV_FILE": str(env_file),
+					"SITE_NAME": "ambient.example.test",
 					"DEPLOY_LOCK_FILE": str(root / "deploy.lock"),
 					"FAKE_OPERATION_LOG": str(log_path),
 					"FAKE_RESTIC_STATE": str(state_path),
@@ -195,7 +251,9 @@ if service == "backend" and "printf site-present" in joined:
     print("site-present")
     raise SystemExit(0)
 if service == "backend" and "configs=(sites/*/site_config.json)" in joined:
-    print("\n".join(("tenant-a.example.test", "tenant-b.example.test")))
+    print("\n".join(filter(None, os.environ.get(
+        "FAKE_SITES", "tenant-a.example.test,tenant-b.example.test"
+    ).split(","))))
     raise SystemExit(0)
 if service == "backup" and "snapshots" in command_args:
     snapshots = json.loads(Path(os.environ["FAKE_RESTIC_STATE"]).read_text(encoding="utf-8"))
